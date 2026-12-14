@@ -23,7 +23,10 @@ data class PulseSummary(
     val spo2Count: Int = 0,
     val likelihood: Likelihood = Likelihood(null, "Insufficient evidence"),
     val wakeEvidenceWall: Long = 0L,
-    val pulseCoverage: PulseCoverage? = null
+    val pulseCoverage: PulseCoverage? = null,
+    val windowEnd: Instant? = null,
+    val dataOrigins: Set<String> = emptySet(),
+    val pollStats: PollStats? = null
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
@@ -221,7 +224,7 @@ object HealthSummaryReader {
                 else "Background health read permission granted.")
         } catch (ex: Exception) { notes.add("Background capability could not be checked.") }
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
-            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage)
+            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage, now, hrOrigins + oxygenOrigins)
     }
     internal fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
         val phone = PhoneActivity.read(context)

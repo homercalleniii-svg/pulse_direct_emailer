@@ -28,7 +28,7 @@ object MetricPoller {
         val result=latest ?: HealthSummaryReader.unavailable(c,"No completed Health Connect query during pre-send polling.",manual)
         val missing=missing(result)
         val elapsed=SystemClock.elapsedRealtime()-start
-        return result.copy(diagnostic=result.diagnostic+"\nPre-send sensor polling: ${elapsed/1000.0}s; $attempts queries started; $timeouts query timeouts. "+
+        return result.copy(pollStats=PollStats(elapsed,attempts,timeouts,missing),diagnostic=result.diagnostic+"\nPre-send sensor polling: ${elapsed/1000.0}s; $attempts queries started; $timeouts query timeouts. "+
             if(missing.isEmpty()) "Requested metrics available." else "Still missing or stale: ${missing.joinToString()}. Report uses latest completed snapshot; no invented readings.")
     }
 }

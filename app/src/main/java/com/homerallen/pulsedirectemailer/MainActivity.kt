@@ -140,6 +140,9 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvOperations = findViewById(R.id.tvOperations)
         findViewById<Button>(R.id.btnRefreshOperations).setOnClickListener { refreshStatus() }
+        val labEmail = findViewById<CheckBox>(R.id.cbLabEmail)
+        labEmail.isChecked=MailPrefs.labEmail(this)
+        labEmail.setOnCheckedChangeListener { _,enabled -> MailPrefs.setLabEmail(this,enabled) }
         val cfg = MailPrefs.load(this)
         etSenderEmail.setText(cfg.senderEmail)
         etAppPassword.setText(cfg.appPassword)

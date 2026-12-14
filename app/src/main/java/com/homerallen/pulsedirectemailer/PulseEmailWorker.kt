@@ -31,20 +31,17 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
                 MailPrefs.setLastStatus(context, "Skipped: Fill in Sender Email, App Password, and Recipient Email.")
                 return false
             }
-            val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
-            val state = summary.likelihood.label()
-            val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
-            val nowStr = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
-            val sampleNote = if (summary.avgBpm != null) " (${summary.sampleCount} readings)" else ""
-            val duration = sleepDurationMs?.let { SleepEpisode.durationText(it) }
-            val wakeStatus = WakeTracker.label(context,summary)
-            val subject = "$pulse${summary.pulseCoverage?.qualifier.orEmpty()}, SpO₂ $oxygen, $state" + (if(wakeStatus.startsWith("Sustained wake (est.)")) " | $wakeStatus" else "") + (duration?.let { " | Sleep alert: $it so far (est.)" } ?: "")
-            val timing = scheduledSlot?.let { " | Scheduled for ${java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))}" }.orEmpty()
-            val body = "Pulse Direct Emailer • Development build ${BuildInfo.VERSION}\nTransmission: $kind$timing\n\nPulse (preceding 60 min average): $pulse$sampleNote. SpO₂ (preceding 60 min average): $oxygen (${summary.spo2Count} readings). Sleep/wake: $state. Sent at $nowStr. Percent is a heuristic score, not a calibrated probability.\n$wakeStatus. Sustained wake requires repeated qualifying observations over at least 30 minutes; not proof of continuous wake.\n\nData quality and state evidence:\n${summary.diagnostic}" + (duration?.let { "\n\nSleep alert: $it elapsed between consecutive qualifying observations. This is not confirmed continuous sleep or actual sleep onset." } ?: "")
+            val now=java.time.Instant.now()
+            val zone=java.time.ZoneId.systemDefault()
+            val nowStr=now.atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
+            val pulse=summary.avgBpm?.let{"$it BPM"} ?: "Unavailable"
+            val state=summary.likelihood.label()
+            val hud=EmailHud.render(summary,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,summary),
+                scheduledSlot,sleepDurationMs,MailPrefs.labEmail(context))
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false
-                    SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, subject, body)
+                    SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body)
                     true
                 }.also { if (!it) return false }
                 Operations.recordSend(context,kind,"SMTP accepted",true)
