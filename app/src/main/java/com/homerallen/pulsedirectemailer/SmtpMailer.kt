@@ -9,23 +9,18 @@ import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
 
 object SmtpMailer {
-    fun sendEmail(host: String, port: Int, useSsl: Boolean, username: String,
+    fun sendEmail(username: String,
         appPassword: String, toAddress: String, subject: String, bodyText: String) {
         val cleanPassword = appPassword.replace(" ", "").trim()
         val props = Properties().apply {
-            put("mail.smtp.host", host.trim())
-            put("mail.smtp.port", port.toString())
+            put("mail.smtp.host", MailPrefs.SMTP_HOST)
+            put("mail.smtp.port", MailPrefs.SMTP_PORT.toString())
             put("mail.smtp.auth", "true")
             put("mail.smtp.connectiontimeout", "15000")
             put("mail.smtp.timeout", "15000")
             put("mail.smtp.writetimeout", "15000")
             put("mail.smtp.ssl.checkserveridentity", "true")
-            if (useSsl || port == 465) {
-                put("mail.smtp.ssl.enable", "true")
-            } else {
-                put("mail.smtp.starttls.enable", "true")
-                put("mail.smtp.starttls.required", "true")
-            }
+            put("mail.smtp.ssl.enable", "true")
         }
         val session = Session.getInstance(props, object : Authenticator() {
             override fun getPasswordAuthentication() = PasswordAuthentication(username.trim(), cleanPassword)

@@ -48,14 +48,13 @@ object ManualGarminBriefing {
         val wait=ManualSyncRules.delayMs(enabled,launched)
         Operations.note(a,"manual_sync",note)
         Operations.stamp(a,"manual_sync_request",requested)
-        Operations.stamp(a,"manual_sync_collect_after",System.currentTimeMillis()+wait)
+        Operations.stamp(a,"manual_sync_collect_after",System.currentTimeMillis())
         return try {
             val request=OneTimeWorkRequestBuilder<ManualBriefingWorker>()
-                .setInitialDelay(wait,TimeUnit.MILLISECONDS)
                 .setInputData(workDataOf("token" to token,"requested" to requested,"delay" to wait,"launch_note" to note))
                 .build()
             WorkManager.getInstance(a).enqueueUniqueWork(WORK,ExistingWorkPolicy.REPLACE,request)
-            if(launched) "Garmin opened; Pulse will collect after 2 minutes. You may return with Back." else "Manual briefing queued; $note."
+            if(launched) "Garmin opened; Pulse sends as soon as metrics are fresh, up to 2 minutes. You may return with Back." else "Manual briefing queued; $note."
         }catch(_:Exception){finish(a,token,"Could not enqueue manual report");"Manual briefing could not be queued."}
     }
 }
@@ -70,9 +69,11 @@ class ManualBriefingWorker(c:Context,params:WorkerParameters):CoroutineWorker(c,
         Operations.note(c,"manual_sync","Collecting metrics after manual sync window")
         val manual=ManualSyncRules.manualEvidence(wait,requested,System.currentTimeMillis())
         return try {
-            val summary=MetricPoller.collect(c,manual=manual,guard=guard)
+            val budget=BriefingRules.budget(wait>0,requested,System.currentTimeMillis())
+            val summary=MetricPoller.collect(c,manual=manual,windowMs=budget.coerceAtLeast(MetricPollRules.QUERY_TIMEOUT_MS),guard=guard)
             val note=inputData.getString("launch_note")?:"Not recorded"
-            val report=summary.copy(diagnostic=summary.diagnostic+"\nManual Garmin preparation: $note; planned wait ${wait/1000}s. Opening Connect does not prove synchronization.")
+            val report=summary.copy(diagnostic=summary.diagnostic+"\nManual Garmin preparation: $note; maximum sync window ${wait/1000}s. Opening Connect does not prove synchronization.")
+            MetricHistory.logSummary(c,report,"Manual briefing")
             val ok=guard()&&PulseEmailWorker.sendReport(c,report,kind="Manual",guard=guard)
             ManualGarminBriefing.finish(c,token,if(ok)"Manual briefing sent" else "Manual briefing not sent; see last send status")
             if(ok)Result.success() else Result.failure()

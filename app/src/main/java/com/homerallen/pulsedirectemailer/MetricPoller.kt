@@ -9,23 +9,24 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 object MetricPoller {
-    private fun missing(s:PulseSummary)=MetricPollRules.missing(s.avgBpm!=null,s.pulseCoverage?.fresh==true,s.avgSpo2!=null,s.likelihood.awakePercent!=null)
+    private fun missing(s:PulseSummary)=BriefingRules.missing(s,System.currentTimeMillis())
     // Read-only polling: cannot force a wearable or Garmin Connect to publish new samples.
-    suspend fun collect(c:Context,manual:Boolean=false,initial:PulseSummary?=null,guard:()->Boolean={true}):PulseSummary = coroutineScope {
+    suspend fun collect(c:Context,manual:Boolean=false,initial:PulseSummary?=null,windowMs:Long=MetricPollRules.WINDOW_MS,guard:()->Boolean={true}):PulseSummary = coroutineScope {
         val start=SystemClock.elapsedRealtime()
         val direct=launch { DirectHeart.collect(c) }
         var latest=initial
         var attempts=0
         var timeouts=0
-        withTimeoutOrNull(MetricPollRules.WINDOW_MS) {
+        val budget=windowMs.coerceIn(1L,ManualSyncRules.SYNC_MS)
+        withTimeoutOrNull(budget) {
             while(guard()) {
                 currentCoroutineContext().ensureActive()
                 attempts++
                 val result=withTimeoutOrNull(MetricPollRules.QUERY_TIMEOUT_MS) { HealthSummaryReader.getHourlySummary(c,manual) }
                 if(result!=null) latest=result else timeouts++
                 val elapsed=SystemClock.elapsedRealtime()-start
-                if(latest?.let{missing(it).isEmpty()}==true || elapsed>=MetricPollRules.WINDOW_MS) break
-                delay(MetricPollRules.nextDelay(elapsed))
+                if(latest?.let{missing(it).isEmpty()}==true || elapsed>=budget) break
+                delay((budget-elapsed).coerceIn(0L,MetricPollRules.INTERVAL_MS))
             }
         }
         currentCoroutineContext().ensureActive()
@@ -35,6 +36,6 @@ object MetricPoller {
         val missing=missing(result)
         val elapsed=SystemClock.elapsedRealtime()-start
         result.copy(pollStats=PollStats(elapsed,attempts,timeouts,missing),diagnostic=result.diagnostic+"\nPre-send sensor polling: ${elapsed/1000.0}s; $attempts queries started; $timeouts query timeouts. "+
-            if(missing.isEmpty()) "Requested metrics available." else "Still missing or stale: ${missing.joinToString()}. Report uses latest completed snapshot; no invented readings.")
+            if(missing.isEmpty()) "Requested metrics available." else "Still missing or stale: ${missing.joinToString()}. Report uses latest completed snapshot; no invented readings.").also{MetricHistory.logSummary(c,it,"Acquisition complete")}
     }
 }

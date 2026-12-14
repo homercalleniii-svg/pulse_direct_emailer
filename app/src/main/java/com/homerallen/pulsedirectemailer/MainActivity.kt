@@ -12,9 +12,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etSenderEmail: EditText
     private lateinit var etAppPassword: EditText
     private lateinit var etRecipient: EditText
-    private lateinit var etSmtpHost: EditText
-    private lateinit var etSmtpPort: EditText
-    private lateinit var cbUseSsl: CheckBox
     private lateinit var etDevice: EditText
     private lateinit var etIntervalHours: EditText
     private lateinit var cbSleepAlerts: CheckBox
@@ -91,13 +88,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 val times = PulseSchedule.parseTimes(data.getString("times")) ?: error("Invalid times")
                 val threshold = data.getInt("threshold")
-                val port = data.getInt("port")
-                require(threshold in 80..95 && port in 1..65535)
+                val port = MailPrefs.SMTP_PORT
+                require(threshold in 80..95)
                 val sender = data.getString("sender")
                 val password = data.getString("password")
                 val recipient = data.getString("recipient")
-                val host = data.getString("host")
-                val ssl = data.getBoolean("ssl")
+                val host = MailPrefs.SMTP_HOST
+                val ssl = MailPrefs.SMTP_SSL
                 val device = data.getString("device")
                 require(MailPrefs.validConnection(sender,password,recipient,host,port))
                 // Stop old deliveries before replacing destination credentials.
@@ -106,7 +103,6 @@ class MainActivity : AppCompatActivity() {
                 MailPrefs.save(this@MainActivity,sender,password,recipient,host,port,ssl,device,4,0)
                 PulseSchedule.setTimes(this@MainActivity,times)
                 etSenderEmail.setText(sender); etAppPassword.setText(password); etRecipient.setText(recipient)
-                etSmtpHost.setText(host); etSmtpPort.setText(port.toString()); cbUseSsl.isChecked=ssl
                 etDevice.setText(device); etIntervalHours.setText(PulseSchedule.timesText(this@MainActivity))
                 etSleepThreshold.setText(threshold.toString()); cbSleepAlerts.isChecked=false
                 Toast.makeText(this@MainActivity,"Settings restored. Review and enable your schedule.",Toast.LENGTH_LONG).show()
@@ -141,9 +137,6 @@ class MainActivity : AppCompatActivity() {
         etSenderEmail = findViewById(R.id.etSenderEmail)
         etAppPassword = findViewById(R.id.etAppPassword)
         etRecipient = findViewById(R.id.etRecipient)
-        etSmtpHost = findViewById(R.id.etSmtpHost)
-        etSmtpPort = findViewById(R.id.etSmtpPort)
-        cbUseSsl = findViewById(R.id.cbUseSsl)
         etDevice = findViewById(R.id.etDevice)
         etIntervalHours = findViewById(R.id.etIntervalHours)
         etFallbackBpm = findViewById(R.id.etFallbackBpm)
@@ -153,18 +146,12 @@ class MainActivity : AppCompatActivity() {
         val syncGarmin=findViewById<CheckBox>(R.id.cbManualGarminSync)
         syncGarmin.isChecked=ManualGarminBriefing.enabled(this)
         syncGarmin.setOnCheckedChangeListener { _,checked -> ManualGarminBriefing.setEnabled(this,checked) }
-        val labEmail = findViewById<CheckBox>(R.id.cbLabEmail)
-        labEmail.isChecked=MailPrefs.labEmail(this)
-        labEmail.setOnCheckedChangeListener { _,enabled -> MailPrefs.setLabEmail(this,enabled) }
         val cfg = MailPrefs.load(this)
         etSenderEmail.setText(cfg.senderEmail)
         etAppPassword.setText(cfg.appPassword)
         // Prevent autofill services from mistaking unrelated settings for identity fields.
-        for (view in listOf(etSenderEmail,etRecipient,etSmtpHost,etSmtpPort,etDevice,etIntervalHours,etFallbackBpm)) view.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        for (view in listOf(etSenderEmail,etRecipient,etDevice,etIntervalHours,etFallbackBpm)) view.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         etRecipient.setText(cfg.recipientEmail)
-        etSmtpHost.setText(cfg.smtpHost)
-        etSmtpPort.setText(cfg.smtpPort.toString())
-        cbUseSsl.isChecked = cfg.useSsl
         etDevice.setText(cfg.deviceLabel)
         etIntervalHours.setText(PulseSchedule.timesText(this))
         etIntervalHours.setOnClickListener { showScheduleEditor() }
@@ -204,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             if(ManualGarminBriefing.active(this)) { Toast.makeText(this,"Manual briefing already pending.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             val port = validFormPort() ?: return@setOnClickListener
             val active = MailPrefs.load(this)
-            val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.appPassword != etAppPassword.text.toString().replace(" ","").trim() || active.smtpHost != etSmtpHost.text.toString().trim() || active.smtpPort != port || active.useSsl != cbUseSsl.isChecked
+            val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.appPassword != etAppPassword.text.toString().replace(" ","").trim()
             if (changed) {
                 PulseSchedule.disable(this)
                 SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
@@ -335,9 +322,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private fun validFormPort(): Int? {
-        val port = etSmtpPort.text.toString().trim().toIntOrNull()
-        if (port == null || !MailPrefs.validConnection(etSenderEmail.text.toString(),etAppPassword.text.toString(),etRecipient.text.toString(),etSmtpHost.text.toString(),port)) {
-            Toast.makeText(this,"Check sender, recipient, app password, SMTP host and port.",Toast.LENGTH_LONG).show()
+        val port = MailPrefs.SMTP_PORT
+        if (!MailPrefs.validConnection(etSenderEmail.text.toString(),etAppPassword.text.toString(),etRecipient.text.toString(),MailPrefs.SMTP_HOST,port)) {
+            Toast.makeText(this,"Check Gmail sender, recipient and 16-character app password.",Toast.LENGTH_LONG).show()
             return null
         }
         return port
@@ -348,7 +335,7 @@ class MainActivity : AppCompatActivity() {
         val threshold = etSleepThreshold.text.toString().toIntOrNull()?.takeIf { it in 80..95 } ?: run { etSleepThreshold.error="Enter 80–95"; return null }
         return org.json.JSONObject().apply {
             put("sender",etSenderEmail.text.toString().trim()); put("password",etAppPassword.text.toString().replace(" ","").trim()); put("recipient",etRecipient.text.toString().trim())
-            put("host",etSmtpHost.text.toString().trim()); put("port",port); put("ssl",cbUseSsl.isChecked); put("device",etDevice.text.toString().trim())
+            put("host",MailPrefs.SMTP_HOST); put("port",port); put("ssl",MailPrefs.SMTP_SSL); put("device",etDevice.text.toString().trim())
             put("times",times.joinToString(", ")); put("threshold",threshold)
         }.toString()
     }
@@ -358,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         val bpm = etFallbackBpm.text.toString().trim().toIntOrNull() ?: 0
         return try {
             MailPrefs.save(this, etSenderEmail.text.toString(), etAppPassword.text.toString(),
-                etRecipient.text.toString(), etSmtpHost.text.toString(), port, cbUseSsl.isChecked,
+                etRecipient.text.toString(), MailPrefs.SMTP_HOST, port, MailPrefs.SMTP_SSL,
                 etDevice.text.toString(), hours, bpm)
             true
         } catch (_: Exception) {

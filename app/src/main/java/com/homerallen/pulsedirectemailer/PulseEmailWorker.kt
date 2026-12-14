@@ -36,12 +36,13 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             val nowStr=now.atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
             val pulse=summary.avgBpm?.let{"$it BPM"} ?: "Unavailable"
             val state=summary.likelihood.label()
+            MetricHistory.logSummary(context,summary,"$kind report")
             val hud=EmailHud.render(summary,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,summary),
-                scheduledSlot,sleepDurationMs,MailPrefs.labEmail(context))
+                scheduledSlot,sleepDurationMs,false)
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false
-                    SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body)
+                    SmtpMailer.sendEmail(cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body)
                     true
                 }.also { if (!it) return false }
                 Operations.recordSend(context,kind,"SMTP accepted",true)
