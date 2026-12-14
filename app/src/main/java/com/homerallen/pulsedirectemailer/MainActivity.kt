@@ -31,6 +31,16 @@ class MainActivity : AppCompatActivity() {
             "Health Connect permissions granted." else "Permissions not fully granted.", Toast.LENGTH_SHORT).show()
         refreshStatus()
     }
+    private val requestBluetoothPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if(granted) showDirectHeart() else Toast.makeText(this,"Bluetooth access declined.",Toast.LENGTH_SHORT).show() }
+    private fun showDirectHeart() {
+        if(!DirectHeart.allowed(this)) { if(android.os.Build.VERSION.SDK_INT>=31)requestBluetoothPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT);return }
+        val devices=DirectHeart.bonded(this)
+        val labels=listOf("Off (Health Connect only)")+devices.map{it.first+" • "+it.second.takeLast(5)}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Direct heart-rate sensor").setItems(labels.toTypedArray()){_,index->
+            DirectHeart.select(this,if(index==0)null else devices[index-1].second)
+            Toast.makeText(this,if(index==0)"Direct BLE disabled" else "Selected. Enable heart-rate broadcast on the device.",Toast.LENGTH_LONG).show()
+        }.setNegativeButton("Cancel",null).show()
+    }
     private val requestMotionPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -287,6 +297,8 @@ class MainActivity : AppCompatActivity() {
         fun add(label: String, action: ()->Unit) {
             panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
         }
+        add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
+        add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, oxygen, sleep, steps and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
             try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }

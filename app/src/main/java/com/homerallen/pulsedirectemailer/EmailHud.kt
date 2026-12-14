@@ -48,6 +48,9 @@ object EmailHud {
             appendLine(THIN)
             appendLine("♥  HEART RATE")
             appendLine("$pulse  •  60-min sample mean")
+            s.historySource?.let{appendLine("History: "+if(it=="com.garmin.android.apps.connectmobile")"Garmin Connect" else it);appendLine("Observed minutes: ${s.historyMinutes}/60");appendLine("Mean: equal weight per sampled minute")}
+            s.latestHeart?.let{appendLine("Latest HR: ${it.value.toInt()} BPM • ${((now.toEpochMilli()-it.time).coerceAtLeast(0))/1000}s ago")}
+            s.peakHeart?.let{appendLine("Hourly peak: $it BPM")}
             appendLine("Quality: $pulseQuality")
             if(s.avgBpm!=null) {
                 appendLine("Samples: ${s.sampleCount}")
@@ -77,7 +80,7 @@ object EmailHud {
             appendLine()
             appendLine("03 / ACQUISITION")
             appendLine(THIN)
-            appendLine("Source: Health Connect")
+            appendLine("Source: Health Connect / local history")
             if(s.dataOrigins.isNotEmpty()) appendLine("Provider: "+s.dataOrigins.map{if(it=="com.garmin.android.apps.connectmobile")"Garmin Connect" else it}.distinct().sorted().joinToString(", "))
             s.pollStats?.let{
                 appendLine(String.format(Locale.US,"Polling: %.1fs • %d queries",it.elapsedMs/1000.0,it.attempts))

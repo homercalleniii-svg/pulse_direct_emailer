@@ -73,7 +73,7 @@ class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,
         PulseSchedule.recover(c)
         val started = System.currentTimeMillis()
         Operations.stamp(c,"observation_start",started)
-        val summary = HealthSummaryReader.getHourlySummary(c)
+        val summary = MetricPoller.collect(c,guard={SleepAlerts.enabled(c)||PulseSchedule.enabled(c)})
         if (SleepAlerts.enabled(c) || PulseSchedule.enabled(c)) {
             WakeTracker.record(c,summary)
             Operations.stamp(c,"observation_complete")

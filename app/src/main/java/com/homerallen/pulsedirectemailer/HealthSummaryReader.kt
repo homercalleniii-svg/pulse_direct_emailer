@@ -26,7 +26,11 @@ data class PulseSummary(
     val pulseCoverage: PulseCoverage? = null,
     val windowEnd: Instant? = null,
     val dataOrigins: Set<String> = emptySet(),
-    val pollStats: PollStats? = null
+    val pollStats: PollStats? = null,
+    val historySource:String?=null,
+    val historyMinutes:Int=0,
+    val latestHeart:MetricPoint?=null,
+    val peakHeart:Int?=null
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
@@ -63,6 +67,8 @@ object HealthSummaryReader {
         var state = "unknown"
         val baseline = mutableListOf<Long>()
         val hourly = sortedMapOf<Instant, MutableList<Long>>()
+        val heartPoints=mutableListOf<MetricPoint>()
+        val oxygenPoints=mutableListOf<MetricPoint>()
 
         if (HEART !in granted) {
             notes.add("Heart rate read permission missing.")
@@ -82,6 +88,7 @@ object HealthSummaryReader {
                                 if (sample.beatsPerMinute in 1L..300L) {
                                     hourly.getOrPut(sample.time) { mutableListOf() }.add(sample.beatsPerMinute)
                                     hrOrigins.add(record.metadata.dataOrigin.packageName)
+                                    heartPoints.add(MetricPoint("HR",sample.time.toEpochMilli(),sample.beatsPerMinute.toDouble(),record.metadata.dataOrigin.packageName))
                                 }
                             }
                         }
@@ -104,6 +111,7 @@ object HealthSummaryReader {
                 latest = null
                 hourly.clear()
                 baseline.clear()
+                heartPoints.clear()
                 notes.add("Heart-rate query failed: ${ex.javaClass.simpleName}.")
             }
         }
@@ -164,6 +172,7 @@ object HealthSummaryReader {
                             percent.isFinite() && percent > 0.0 && percent <= 100.0) {
                             oxygen.getOrPut(record.time) { mutableListOf() }.add(percent)
                             oxygenOrigins.add(record.metadata.dataOrigin.packageName)
+                            oxygenPoints.add(MetricPoint("O2",record.time.toEpochMilli(),percent,record.metadata.dataOrigin.packageName))
                         }
                     }
                     token = response.pageToken
@@ -223,14 +232,15 @@ object HealthSummaryReader {
                 else if (BACKGROUND !in granted) "Background health read permission missing."
                 else "Background health read permission granted.")
         } catch (ex: Exception) { notes.add("Background capability could not be checked.") }
-        return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
-            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage, now, hrOrigins + oxygenOrigins)
+        MetricHistory.save(context,heartPoints+oxygenPoints+listOfNotNull(likelihood.awakePercent?.takeUnless{manualInteraction}?.let{MetricPoint("STATE",now.toEpochMilli(),it.toDouble(),"State fusion estimate")}))
+        return MetricHistory.enrich(context,PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
+            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage, now, hrOrigins + oxygenOrigins))
     }
     internal fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
         val phone = PhoneActivity.read(context)
         val classifier = SleepSignal.read(context)
         val e = StateEvidence(manual=manual,recentUnlock=phone.recentUnlock,inactivePhone=phone.inactiveFor90Minutes,sleepClassifierHigh=classifier.high,sleepClassifierLow=classifier.low,phoneMotion=classifier.motion,interactiveUnlocked=phone.interactiveUnlocked)
         val likelihood = StateFusion.likelihood(e)
-        return PulseSummary(null,0,StateFusion.evaluate(e),"Health Connect","none","unavailable",listOf(reason,phone.note,classifier.note,"State inference: ${likelihood.label()}; ${likelihood.reason}. Health signals unavailable.").joinToString("\n"),likelihood=likelihood,wakeEvidenceWall=if(!manual && phone.recentUnlock)phone.lastActivityWall else 0L)
+        return MetricHistory.enrich(context,PulseSummary(null,0,StateFusion.evaluate(e),"Health Connect","none","unavailable",listOf(reason,phone.note,classifier.note,"State inference: ${likelihood.label()}; ${likelihood.reason}. Health signals unavailable.").joinToString("\n"),likelihood=likelihood,wakeEvidenceWall=if(!manual && phone.recentUnlock)phone.lastActivityWall else 0L))
     }
 }
