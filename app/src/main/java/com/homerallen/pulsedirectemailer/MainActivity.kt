@@ -27,6 +27,18 @@ class MainActivity : AppCompatActivity() {
             "Health Connect permissions granted." else "Permissions not fully granted.", Toast.LENGTH_SHORT).show()
         refreshStatus()
     }
+    private val requestMotionPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) enableSleepClassifier()
+        else Toast.makeText(this, "Optional motion permission declined.", Toast.LENGTH_SHORT).show()
+    }
+    private fun enableSleepClassifier() {
+        SleepSignal.enable(this) { ok ->
+            Toast.makeText(this, if (ok) "Optional Android sleep classifier enabled." else "Sleep classifier unavailable.", Toast.LENGTH_LONG).show()
+            refreshStatus()
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -55,6 +67,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPhoneActivity).setOnClickListener {
             try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             catch (_: Exception) { Toast.makeText(this, "Usage access settings unavailable.", Toast.LENGTH_SHORT).show() }
+        }
+        findViewById<Button>(R.id.btnSleepClassifier).setOnClickListener {
+            if (SleepSignal.allowed(this)) enableSleepClassifier()
+            else requestMotionPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+        findViewById<Button>(R.id.btnDisableSleepClassifier).setOnClickListener {
+            SleepSignal.disable(this)
+            refreshStatus()
         }
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
             saveConfig()

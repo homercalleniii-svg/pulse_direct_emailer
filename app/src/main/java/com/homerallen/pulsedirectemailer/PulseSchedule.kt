@@ -41,6 +41,7 @@ object PulseSchedule {
         alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot))
     }
     fun onReceive(context: Context, received: Intent) {
+        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
         if (!prefs(context).getBoolean("enabled", false)) return
         if (received.action == ACTION) {
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)

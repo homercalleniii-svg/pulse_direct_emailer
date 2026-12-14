@@ -48,6 +48,7 @@ object HealthSummaryReader {
         var latest: Instant? = null
         var state = "unknown"
         val baseline = mutableListOf<Long>()
+        val hourly = sortedMapOf<Instant, MutableList<Long>>()
 
         if (HEART !in granted) {
             notes.add("Heart rate read permission missing.")
@@ -55,7 +56,6 @@ object HealthSummaryReader {
             try {
                 // Query a wider interval to capture records spanning the last hour.
                 var token: String? = null
-                var sum = 0.0
                 do {
                     val response = client.readRecords(ReadRecordsRequest(
                         recordType = HeartRateRecord::class,
@@ -63,19 +63,20 @@ object HealthSummaryReader {
                         pageToken = token, ascendingOrder = false))
                     for (record in response.records) {
                         for (sample in record.samples) {
-                            if (sample.time.isBefore(start) && sample.time.isAfter(now.minus(24, ChronoUnit.HOURS))) baseline.add(sample.beatsPerMinute)
+                            if (sample.beatsPerMinute in 1L..300L && sample.time.isBefore(start) && sample.time.isAfter(now.minus(24, ChronoUnit.HOURS))) baseline.add(sample.beatsPerMinute)
                             if (!sample.time.isBefore(start) && !sample.time.isAfter(now)) {
-                                sum += sample.beatsPerMinute
-                                count++
+                                if (sample.beatsPerMinute in 1L..300L) hourly.getOrPut(sample.time) { mutableListOf() }.add(sample.beatsPerMinute)
                                 if (latest?.let { sample.time.isAfter(it) } != false) latest = sample.time
                             }
                         }
                     }
                     token = response.pageToken
                 } while (token != null)
+                count = hourly.size
                 if (count > 0) {
-                    avg = (sum / count).roundToInt()
-                    notes.add("Heart rate: $count samples in last 60 min.")
+                    avg = hourly.values.map { it.average() }.average().roundToInt()
+                    latest = hourly.lastKey()
+                    notes.add("Heart rate: $count distinct sample times in last 60 min; latest $latest. Sample-weighted mean, not continuous monitoring.")
                 } else notes.add("No heart-rate samples synced in the preceding 60 min.")
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) {
@@ -122,48 +123,43 @@ object HealthSummaryReader {
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) { notes.add("Sleep query failed: ${ex.javaClass.simpleName}.") }
         }
-        if (manualInteraction) {
-            if (state.startsWith("asleep")) notes.add("Manual interaction conflicts with synced sleep stage; prioritizing current interaction.")
-            state = "awake — detected"
-            notes.add("Manual send initiated on the phone.")
-        } else if (state == "unknown") {
-            val activity = PhoneActivity.read(context)
-            notes.add(activity.note)
-            if (activity.recentUnlock) {
-                state = "awake — detected"
-            } else if (STEPS in granted) {
-                try {
-                    var stepToken: String? = null
-                    var steps = 0L
-                    var zeroCoveredMinutes = 0L
-                    do {
-                        val response = client.readRecords(ReadRecordsRequest(
-                            recordType = StepsRecord::class,
-                            timeRangeFilter = TimeRangeFilter.between(start, now),
-                            pageToken = stepToken))
-                        for (record in response.records) {
-                            steps += record.count
-                            if (record.count == 0L && !record.startTime.isBefore(start) && !record.endTime.isAfter(now)) {
-                                zeroCoveredMinutes = maxOf(zeroCoveredMinutes, java.time.Duration.between(record.startTime, record.endTime).toMinutes())
-                            }
-                        }
-                        stepToken = response.pageToken
-                    } while (stepToken != null)
-                    if (steps > 0L) notes.add("Recent step data exists; not proof of current wakefulness.")
-                    val hour = java.time.ZonedDateTime.now().hour
-                    val overnight = hour >= 22 || hour < 8
-                    val sorted = baseline.sorted()
-                    val reference = sorted.takeIf { it.size >= 20 }?.let { it[it.size / 2] }
-                    val recentPulse = latest?.isAfter(now.minus(15, ChronoUnit.MINUTES)) == true
-                    if (activity.inactiveFor90Minutes && overnight && steps == 0L && zeroCoveredMinutes >= 45L &&
-                        count >= 10 && recentPulse && avg != null && reference != null && avg <= reference - 5L) {
-                        state = "asleep — estimated"
-                        notes.add("Low-confidence estimate: overnight locked screen, observed zero-step interval and pulse below recent median. Not a measured sleep stage.")
+        val activity = PhoneActivity.read(context)
+        notes.add(activity.note)
+        val classifier = SleepSignal.read(context)
+        notes.add(classifier.note)
+        var recentSteps = false
+        if (STEPS in granted) {
+            try {
+                var token: String? = null
+                val tenMinutesAgo = now.minus(10, ChronoUnit.MINUTES)
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = StepsRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(tenMinutesAgo, now),
+                        pageToken = token))
+                    // Do not infer current walking from a record covering a long interval.
+                    recentSteps = recentSteps || response.records.any {
+                        it.count >= 20L && !it.startTime.isBefore(tenMinutesAgo) && !it.endTime.isAfter(now) &&
+                            it.endTime.isAfter(now.minus(5, ChronoUnit.MINUTES))
                     }
-                } catch (ex: CancellationException) { throw ex }
-                  catch (ex: Exception) { notes.add("Step query failed: ${ex.javaClass.simpleName}.") }
-            } else notes.add("Optional steps read permission missing; sleep estimate disabled.")
-        }
+                    token = response.pageToken
+                } while (token != null)
+                notes.add(if (recentSteps) "Recent step activity detected (not proof of current wakefulness)."
+                    else "No qualifying recent step record; missing steps are not proof of inactivity.")
+            } catch (ex: CancellationException) { throw ex }
+              catch (ex: Exception) { notes.add("Step query failed: ${ex.javaClass.simpleName}.") }
+        } else notes.add("Optional steps read permission missing.")
+        val reference = baseline.sorted().takeIf { it.size >= 20 }?.let { it[it.size / 2] }
+        val fresh = latest?.isAfter(now.minus(10, ChronoUnit.MINUTES)) == true
+        val covered = hourly.keys.firstOrNull()?.isBefore(now.minus(40, ChronoUnit.MINUTES)) == true
+        val lowerPulse = fresh && covered && count >= 10 && avg != null && reference != null && avg <= reference - 5L
+        state = StateFusion.evaluate(StateEvidence(
+            manual = manualInteraction, reportedStage = state, recentUnlock = activity.recentUnlock,
+            inactivePhone = activity.inactiveFor90Minutes, recentSteps = recentSteps,
+            sleepClassifierHigh = classifier.high, sleepClassifierLow = classifier.low,
+            lowerRecentPulse = lowerPulse))
+        notes.add("State inference: $state. Wearable stages are device estimates; indirect signals are not medical confirmation.")
+        if (manualInteraction) notes.add("Manual send initiated on phone.")
         try {
             notes.add(if (!backgroundSupported(client)) "Background health access not supported on this device."
                 else if (BACKGROUND !in granted) "Background health read permission missing."

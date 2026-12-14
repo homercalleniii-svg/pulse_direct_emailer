@@ -15,6 +15,9 @@
         <Button android:id="@+id/btnGrantHealth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant Health Connect (Heart Rate &amp; Sleep)" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnPhoneActivity" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Optional: enable phone activity access" android:layout_marginBottom="8dp" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Uses only lock and screen timing locally for sleep/wake estimates. No app names are recorded or sent." android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnSleepClassifier" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Optional: enable Android sleep classifier" />
+        <Button android:id="@+id/btnDisableSleepClassifier" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Disable Android sleep classifier" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Google Play services uses device movement and light to estimate sleep. No typing content, microphone, location, or app names collected by Pulse." android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnSaveSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save &amp; Schedule 2:01 / 6:01 / 10:01 AM and PM" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnSendNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Send Pulse Email Now (Direct SMTP)" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails" android:layout_marginBottom="8dp" />
