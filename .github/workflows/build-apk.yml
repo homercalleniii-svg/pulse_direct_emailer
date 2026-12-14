@@ -54,7 +54,7 @@ jobs:
             echo "::warning::Temporary signing key; APK is a test build, not upgrade-compatible."
           fi
       - name: Build debug APK
-        run: gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
+        run: gradle --no-daemon testDebugUnitTest assembleDebug bundleRelease lintRelease --stacktrace
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,14 +62,22 @@ jobs:
           name: Pulse-unit-test-results
           path: app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: warn
+      - name: Upload release bundle and lint report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-release-candidate-unsigned
+          path: |
+            app/build/outputs/bundle/release/*.aab
+            app/build/reports/lint-results-release.html
+          if-no-files-found: error
       - name: Verify signed APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-3.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-3.1.apk
           echo "Signing mode: ${{ steps.signing.outputs.mode }}" > dist/SIGNING.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-3.0.apk | tee -a dist/SIGNING.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-3.1.apk | tee -a dist/SIGNING.txt
           cd dist
-          sha256sum Pulse-Direct-Emailer-3.0.apk > SHA256SUMS.txt
+          sha256sum Pulse-Direct-Emailer-3.1.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: PulseDirectEmailer-debug-apk

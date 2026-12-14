@@ -77,6 +77,10 @@ object MailPrefs {
             .commit()
         check(stored) { "Could not persist settings" }
     }
+    @Synchronized fun clearConfig(context:Context):Boolean {
+        val p=context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE)
+        return p.edit().clear().commit()
+    }
     fun labEmail(context:Context):Boolean = context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE).getBoolean("lab_email",false)
     fun setLabEmail(context:Context,enabled:Boolean) { context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE).edit().putBoolean("lab_email",enabled).apply() }
     fun setLastSentSignature(context: Context, sig: String) {

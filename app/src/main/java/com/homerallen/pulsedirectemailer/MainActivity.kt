@@ -152,6 +152,8 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvOperations = findViewById(R.id.tvOperations)
         findViewById<Button>(R.id.btnRefreshOperations).setOnClickListener { refreshStatus() }
+        findViewById<Button>(R.id.btnDataManagement).setOnClickListener{showDataManagement()}
+        findViewById<Button>(R.id.btnSaveOnly).setOnClickListener{saveSettingsOnly()}
         val syncGarmin=findViewById<CheckBox>(R.id.cbManualGarminSync)
         syncGarmin.isChecked=ManualGarminBriefing.enabled(this)
         syncGarmin.setOnCheckedChangeListener { _,checked -> ManualGarminBriefing.setEnabled(this,checked) }
@@ -245,10 +247,7 @@ class MainActivity : AppCompatActivity() {
             if(value==null){field.error="Enter weight in pounds (40–1000)";return@setOnClickListener}
             if(DailyLog.saveWeight(this,value)){Toast.makeText(this,"Today's weight saved",Toast.LENGTH_SHORT).show();refreshDaily();refreshStatus()}else field.error="Could not save"
         }
-        findViewById<Button>(R.id.btnWeightHistory).setOnClickListener {
-            val entries=DailyLog.weights(this).take(30)
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Weight log").setMessage(if(entries.isEmpty())"No weights logged" else entries.joinToString("\n"){it.day+"  •  "+it.pounds+" lbs"}).setPositiveButton("Done",null).show()
-        }
+        findViewById<Button>(R.id.btnWeightHistory).setOnClickListener {showWeights()}
         findViewById<Button>(R.id.btnCheckIn).setOnClickListener{showCheckIn()}
         fun toggle(button:Int,panel:Int,title:String){
             val b=findViewById<Button>(button);val v=findViewById<android.view.View>(panel)
@@ -257,7 +256,7 @@ class MainActivity : AppCompatActivity() {
         toggle(R.id.btnSettingsToggle,R.id.settingsPanel,"Email & schedule settings")
         toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
         refreshDaily()
-        if(prompt)showCheckIn()
+        if(prompt&&!DailyRules.fresh(DailyLog.checkIn(this),System.currentTimeMillis()))showCheckIn()
     }
     private fun syncWeightDay():Boolean {
         val today=DailyRules.day(System.currentTimeMillis(),java.time.ZoneId.systemDefault())
@@ -323,13 +322,102 @@ class MainActivity : AppCompatActivity() {
     }
     private fun showJournalEntry(e:JournalEntry){
         val action=if(e.included)"Keep local only" else "Include in reports"
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Journal entry").setMessage(e.text).setPositiveButton(action){_,_->
-            if(JournalStore.include(this,e.id,!e.included)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Entry could not be updated",Toast.LENGTH_SHORT).show()
-        }.setNeutralButton("Delete"){_,_->
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Delete this entry?").setMessage("This permanently removes the local entry. Previously delivered emails are unaffected.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->
-                if(JournalStore.delete(this,e.id)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Entry could not be deleted",Toast.LENGTH_SHORT).show()
-            }.show()
+        val options=arrayOf("Edit text",action,"Delete entry")
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(e.text).setItems(options){_,i->
+            when(i){
+                0->showEditNote(e)
+                1->changed(JournalStore.include(this,e.id,!e.included))
+                2->confirm("Delete this entry?","Previously delivered emails are unaffected."){changed(JournalStore.delete(this,e.id))}
+            }
         }.setNegativeButton("Close",null).show()
+    }
+    private fun showEditNote(e:JournalEntry){
+        val input=EditText(this).apply{setSingleLine(true);filters=arrayOf(android.text.InputFilter.LengthFilter(TimestampedTextRules.MAX_NOTES));isSaveEnabled=false;setText(e.text);selectAll()}
+        val d=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Edit journal entry").setMessage("Original timestamp is preserved; the edit receives its own timestamp.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create()
+        d.setOnShowListener{d.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            if(JournalStore.update(this,e.id,input.text.toString())){d.dismiss();changed(true)}else input.error="Invalid note or save failed"
+        }};d.show()
+    }
+    private fun confirm(title:String,message:String,action:()->Unit){
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Cancel",null).setPositiveButton("Confirm"){_,_->action()}.show()
+    }
+    private fun changed(ok:Boolean){
+        Toast.makeText(this,if(ok)"Saved" else "Change could not be saved",Toast.LENGTH_SHORT).show()
+        if(ok){displayedWeightDay=null;refreshDaily();refreshStatus()}
+    }
+    private fun showWeights(){
+        val entries=DailyLog.weights(this)
+        val labels=listOf("+ Add a dated weight")+entries.map{it.day+" · "+it.pounds+" lbs"}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Weight history").setItems(labels.toTypedArray()){_,i->if(i==0)editWeight(null)else editWeight(entries[i-1])}.setNegativeButton("Close",null).show()
+    }
+    private fun editWeight(existing:DailyWeight?){
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
+        val date=EditText(this).apply{hint="YYYY-MM-DD";setSingleLine(true);isSaveEnabled=false;setText(existing?.day?:DailyRules.day(System.currentTimeMillis(),java.time.ZoneId.systemDefault()));isEnabled=existing==null}
+        val value=EditText(this).apply{hint="Weight (lbs)";inputType=8194;isSaveEnabled=false;setText(existing?.pounds?.toString().orEmpty())}
+        panel.addView(date);panel.addView(value)
+        val builder=androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if(existing==null)"Add dated weight" else "Edit weight").setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Save",null)
+        if(existing!=null)builder.setNeutralButton("Delete"){_,_->confirm("Delete weight?",existing.day+" · "+existing.pounds+" lbs"){changed(DailyLog.deleteWeightForDay(this,existing.day))}}
+        val d=builder.create();d.setOnShowListener{d.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val day=date.text.toString().trim();val pounds=DailyRules.weight(value.text.toString())
+            if(!DataManagementRules.validWeightDay(day,DailyRules.day(System.currentTimeMillis(),java.time.ZoneId.systemDefault()))){date.error="Enter a valid date no later than today";return@setOnClickListener}
+            if(pounds==null){value.error="Enter 40–1000 lbs";return@setOnClickListener}
+            val save={if(DailyLog.saveWeightForDay(this,day,pounds)){d.dismiss();changed(true)}else value.error="Save failed"}
+            if(existing==null&&DailyLog.weights(this).any{it.day==day})confirm("Replace recorded weight?",day,save)else save()
+        }};d.show()
+    }
+    private fun showSavedCheckIn(){
+        val c=DailyLog.checkIn(this)
+        if(c==null){showCheckIn();return}
+        val stamp=TimestampedTextRules.timestamp(TimestampedText("",c.time),System.currentTimeMillis(),java.time.ZoneId.systemDefault())?:"Timestamp unavailable"
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Saved energy check-in").setMessage("$stamp\nEnergy: ${c.energy}/10\nRestoration: ${c.restored}/10\nSleepiness: ${c.sleepiness}/10\nStrain: ${c.strain}/10\nAwake: ${c.awakeHours} h").setPositiveButton("Correct answers"){_,_->showCheckIn(c)}.setNeutralButton("Delete"){_,_->confirm("Delete check-in?","The self-reported estimate will no longer use these answers."){changed(DailyLog.deleteCheckIn(this))}}.setNegativeButton("Close",null).show()
+    }
+    private fun showDataManagement(){
+        val labels=arrayOf("Weight history","Journal entries","Current status","Saved energy check-in","Read / delete sensor history","Read / delete observation log","Clear local sensor and observation history","Delete email credentials and recipients","Delete all manually entered health data","Privacy and permissions","Erase all app data (Android settings)")
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Manage your data").setItems(labels){_,i->
+            when(i){
+                0->showWeights();1->showJournal();2->showStatusEditor();3->showSavedCheckIn();4->showSensorHistory();5->showObservationHistory()
+                6->confirm("Clear local telemetry?","Provider records are unaffected. New readings can be collected again."){runCatching{MetricHistory.clear(this)}.onSuccess{Toast.makeText(this,"Local telemetry cleared",Toast.LENGTH_SHORT).show()}.onFailure{Toast.makeText(this,"Clear failed",Toast.LENGTH_SHORT).show()}}
+                7->confirm("Remove email configuration?","Stops scheduled reports and clears stored credentials and recipients."){PulseSchedule.disable(this);SleepAlerts.configure(this,false,85);if(MailPrefs.clearConfig(this)){etSenderEmail.text.clear();etAppPassword.text.clear();etRecipient.text.clear();etCc.text.clear();etBcc.text.clear();cbSleepAlerts.isChecked=false;Toast.makeText(this,"Email configuration deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(this,"Delete failed",Toast.LENGTH_SHORT).show()}
+                8->confirm("Erase manually entered health data?","All local weights, status, journal and check-in answers will be removed."){changed(DailyLog.clear(this))}
+                9->showPermissions()
+                10->startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName)))
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun showSensorHistory(){
+        val rows=MetricHistory.history(this,System.currentTimeMillis()).asReversed()
+        if(rows.isEmpty()){Toast.makeText(this,"No local sensor readings",Toast.LENGTH_SHORT).show();return}
+        fun page(offset:Int){
+            val batch=rows.drop(offset).take(100)
+            val labels=batch.map{p->p.metric+" · "+p.value+" · "+java.time.Instant.ofEpochMilli(p.time).atZone(java.time.ZoneId.systemDefault()).toString()+"\n"+p.source}
+            val b=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Sensor history · ${offset+1}–${offset+batch.size} of ${rows.size}").setItems(labels.toTypedArray()){_,i->
+                val item=batch[i];confirm("Delete local reading?",labels[i]+"\nSource data may be imported again."){Toast.makeText(this,if(runCatching{MetricHistory.deletePoint(this,item)}.getOrDefault(false))"Deleted" else "Delete failed",Toast.LENGTH_SHORT).show()}
+            }.setNegativeButton("Close",null)
+            if(offset+batch.size<rows.size)b.setPositiveButton("Next"){_,_->page(offset+batch.size)}
+            if(offset>0)b.setNeutralButton("Previous"){_,_->page((offset-100).coerceAtLeast(0))}
+            b.show()
+        };page(0)
+    }
+    private fun showObservationHistory(){
+        val rows=runCatching{MetricHistory.observations(this)}.getOrElse{Toast.makeText(this,"Observation log unavailable",Toast.LENGTH_SHORT).show();return}
+        if(rows.isEmpty()){Toast.makeText(this,"No observations",Toast.LENGTH_SHORT).show();return}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Recent observations · up to 200").setItems(rows.map{it.kind+" · "+java.time.Instant.ofEpochMilli(it.time).toString()}.toTypedArray()){_,i->
+            val r=rows[i]
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(r.kind).setMessage(runCatching{org.json.JSONObject(r.payload).toString(2)}.getOrDefault(r.payload)).setNegativeButton("Close",null).setNeutralButton("Delete"){_,_->confirm("Delete observation?","This removes the local derived record."){Toast.makeText(this,if(runCatching{MetricHistory.deleteObservation(this,r.id)}.getOrDefault(false))"Deleted" else "Delete failed",Toast.LENGTH_SHORT).show()}}.show()
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun saveSettingsOnly(){
+        val times=PulseSchedule.parseTimes(etIntervalHours.text.toString())?:run{etIntervalHours.error="Enter valid times";return}
+        val threshold=etSleepThreshold.text.toString().toIntOrNull()?.takeIf{it in 80..95}?:run{etSleepThreshold.error="Enter 80–95";return}
+        if(validFormPort()==null)return
+        val scheduled=PulseSchedule.enabled(this)
+        PulseSchedule.disable(this);SleepAlerts.configure(this,false,threshold)
+        if(!saveConfig())return
+        PulseSchedule.setTimes(this,times)
+        if(scheduled)PulseSchedule.enable(this)
+        SleepAlerts.configure(this,cbSleepAlerts.isChecked,threshold)
+        Toast.makeText(this,"Settings saved",Toast.LENGTH_SHORT).show()
+        refreshStatus()
     }
     private fun refreshDaily(){
         syncWeightDay()
@@ -355,19 +443,19 @@ class MainActivity : AppCompatActivity() {
         val w=DailyLog.weight(this)
         findViewById<TextView>(R.id.tvDailyStatus).text=(w?.let{"Today: "+it.pounds+" lbs"}?:"Weight not logged today")+"  •  "+(if(DailyRules.fresh(c,System.currentTimeMillis()))"Check-in saved" else "Check-in due")
     }
-    private fun showCheckIn(){
+    private fun showCheckIn(existing:EnergyCheckIn?=null){
         val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
         val labels=listOf("1. Current physical and mental energy (0 depleted – 10 full)","2. How restorative was your last sleep? (0 poor – 10 excellent)","3. How sleepy are you right now? (0 alert – 10 struggling to stay awake)","4. How demanding has your day been? (0 rest – 10 extreme strain)","5. How many hours have you been awake since your main sleep? (0–24)")
         val inputs=labels.mapIndexed{i,label->
             panel.addView(TextView(this).apply{text=label;textSize=15f;setPadding(0,12,0,0)})
-            EditText(this).apply{hint=if(i==4)"0–24 hours" else "0–10";inputType=android.text.InputType.TYPE_CLASS_NUMBER;importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false;panel.addView(this)}
+            EditText(this).apply{hint=if(i==4)"0–24 hours" else "0–10";inputType=android.text.InputType.TYPE_CLASS_NUMBER;importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false;existing?.let{setText(listOf(it.energy,it.restored,it.sleepiness,it.strain,it.awakeHours)[i].toString())};panel.addView(this)}
         }
         val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Energy check-in").setMessage("Five quick questions. Optional; answers stay on this device.").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Skip",null).setPositiveButton("Save",null).create()
         dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val values=inputs.mapIndexed{i,e->e.text.toString().toIntOrNull()?.takeIf{it in 0..(if(i==4)24 else 10)}.also{if(it==null)e.error="Enter a valid number"}}
             if(values.any{it==null})return@setOnClickListener
             val v=values.filterNotNull()
-            if(DailyLog.saveCheckIn(this,EnergyCheckIn(System.currentTimeMillis(),v[0],v[1],v[2],v[3],v[4]))){dialog.dismiss();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not save check-in",Toast.LENGTH_SHORT).show()
+            if(DailyLog.saveCheckIn(this,EnergyCheckIn(existing?.time?:System.currentTimeMillis(),v[0],v[1],v[2],v[3],v[4]))){dialog.dismiss();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not save check-in",Toast.LENGTH_SHORT).show()
         }}
         dialog.show()
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:clipToPadding="false" android:padding="16dp">
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:focusableInTouchMode="true">
-<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="pulse 3.0" android:textSize="30sp" android:textStyle="bold"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="pulse 3.1" android:textSize="30sp" android:textStyle="bold"/>
 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Personal wellness • Private by design" android:textSize="14sp"/><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="10dp" android:layout_marginBottom="12dp">
 <Button android:id="@+id/btnHomeTab" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Today"/>
 <Button android:id="@+id/btnJournalTab" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Journal"/>
@@ -45,6 +45,7 @@
 <LinearLayout android:id="@+id/configPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Configuration" android:textSize="24sp" android:textStyle="bold"/>
 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Delivery, connections and diagnostics" android:textSize="14sp" android:paddingBottom="12dp"/>
+<Button android:id="@+id/btnDataManagement" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Manage your data"/>
 <Button android:id="@+id/btnSettingsToggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Email &amp; schedule settings +" />
 <LinearLayout android:id="@+id/settingsPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"><EditText android:id="@+id/etSenderEmail" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Your Gmail sender address" android:inputType="textEmailAddress" android:layout_marginBottom="8dp" />
 <EditText android:id="@+id/etAppPassword" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="16-Char App Password (no spaces)" android:inputType="textPassword" android:saveEnabled="false" android:autofillHints="password" android:layout_marginBottom="8dp" />
@@ -57,6 +58,7 @@
 <CheckBox android:id="@+id/cbSleepAlerts" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Email after more than 1 hour of sustained high-likelihood sleep" />
 <EditText android:id="@+id/etSleepThreshold" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Sleep likelihood threshold (80–95)" android:inputType="number" />
 <CheckBox android:id="@+id/cbManualGarminSync" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Send Now: open Garmin Connect; wait only as needed (up to 2 min)" />
+<Button android:id="@+id/btnSaveOnly" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save settings"/>
 <Button android:id="@+id/btnSaveSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save &amp; Schedule Reports / Alerts" android:layout_marginBottom="8dp" />
 <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails &amp; Sleep Alerts" android:layout_marginBottom="8dp" />
 <Button android:id="@+id/btnPermissions" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Settings: permissions &amp; device" android:layout_marginBottom="8dp" />

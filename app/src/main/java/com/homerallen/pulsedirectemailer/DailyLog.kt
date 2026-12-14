@@ -13,6 +13,15 @@ object DailyLog {
         if(DailyRules.weight(value.toString())==null)return false
         return prefs(c).edit().putString("weight_"+DailyRules.day(now,ZoneId.systemDefault()),value.toString()).commit()
     }
+    fun saveWeightForDay(c:Context,day:String,value:Double):Boolean {
+        if(!DataManagementRules.validWeightDay(day,DailyRules.day(System.currentTimeMillis(),ZoneId.systemDefault()))||DailyRules.weight(value.toString())==null)return false
+        return prefs(c).edit().putString("weight_$day",value.toString()).commit()
+    }
+    fun deleteWeightForDay(c:Context,day:String):Boolean {
+        if(!DataManagementRules.validWeightDay(day,DailyRules.day(System.currentTimeMillis(),ZoneId.systemDefault())))return false
+        return prefs(c).edit().remove("weight_$day").commit()
+    }
+    fun deleteCheckIn(c:Context):Boolean=prefs(c).edit().remove("checkin").commit()
     fun weights(c:Context):List<DailyWeight> = prefs(c).all.mapNotNull{(k,v)->
         if(!k.startsWith("weight_"))null else DailyRules.weight(v.toString())?.let{DailyWeight(it,k.removePrefix("weight_"))}
     }.sortedByDescending{it.day}

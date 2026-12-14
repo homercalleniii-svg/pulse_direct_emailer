@@ -85,7 +85,21 @@ object MetricHistory {
         }
         best
     }catch(_:Exception){null}
-    @Synchronized fun clear(c:Context){val d=db(c).writableDatabase;d.delete("metrics",null,null);d.delete("observations",null,null)}
+    data class Observation(val id:Long,val time:Long,val kind:String,val payload:String)
+    @Synchronized fun observations(c:Context,limit:Int=200):List<Observation> {
+        val rows=mutableListOf<Observation>()
+        db(c).readableDatabase.query("observations",arrayOf("id","ts","kind","payload"),null,null,null,null,"ts DESC",limit.coerceIn(1,200).toString()).use{cur->
+            while(cur.moveToNext())rows.add(Observation(cur.getLong(0),cur.getLong(1),cur.getString(2),cur.getString(3)))
+        }
+        return rows
+    }
+    @Synchronized fun deletePoint(c:Context,p:MetricPoint):Boolean=db(c).writableDatabase.delete("metrics","metric = ? AND ts = ? AND source = ?",arrayOf(p.metric,p.time.toString(),p.source))>0
+    @Synchronized fun deleteObservation(c:Context,id:Long):Boolean=db(c).writableDatabase.delete("observations","id = ?",arrayOf(id.toString()))>0
+    @Synchronized fun clear(c:Context){
+        val d=db(c).writableDatabase
+        d.beginTransaction()
+        try{d.delete("metrics",null,null);d.delete("observations",null,null);d.setTransactionSuccessful()}finally{d.endTransaction()}
+    }
     fun enrich(c:Context,s:PulseSummary):PulseSummary {
         val now=s.windowEnd?:Instant.now()
         val points=hour(c,now.toEpochMilli())
