@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private var operationsJob: kotlinx.coroutines.Job? = null
     private var refreshJob: kotlinx.coroutines.Job? = null
     private var displayedWeightDay: String? = null
+    private var snapshotSummary: PulseSummary? = null
 
     private val requestHealthPermissions = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -235,6 +236,7 @@ class MainActivity : AppCompatActivity() {
         field.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         syncWeightDay()
         findViewById<Button>(R.id.btnEditStatus).setOnClickListener{showStatusEditor()}
+        findViewById<Button>(R.id.btnShareSnapshot).setOnClickListener{showSnapshotPicker()}
         findViewById<Button>(R.id.btnEditNotes).setOnClickListener{showAddNote()}
         findViewById<Button>(R.id.btnViewJournal).setOnClickListener{showJournal()}
         findViewById<Button>(R.id.btnArchiveJournal).setOnClickListener{androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stop sharing all notes?").setMessage("Notes stay in your local journal but are omitted from future reports.").setNegativeButton("Cancel",null).setPositiveButton("Archive"){_,_->if(JournalStore.archiveAll(this)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Journal could not be updated",Toast.LENGTH_SHORT).show()}.show()}
@@ -257,6 +259,34 @@ class MainActivity : AppCompatActivity() {
         toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
         refreshDaily()
         if(prompt&&!DailyRules.fresh(DailyLog.checkIn(this),System.currentTimeMillis()))showCheckIn()
+    }
+    private fun showSnapshotPicker(){
+        val now=java.time.Instant.now();val zone=java.time.ZoneId.systemDefault()
+        val summary=snapshotSummary?:PulseSummary(null,0,"unknown","none","none","unavailable","")
+        val report=EmailHud.render(summary,BuildInfo.VERSION,"Share",now,zone,"",dailyWeight=DailyLog.weight(this,now.toEpochMilli(),zone),manualFields=DailyLog.manualFields(this).copy(journal=emptyList()))
+        val items=SnapshotRules.available(report)
+        val selected=BooleanArray(items.size)
+        val builder=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Choose what to share").setMessage("No personal metrics are selected by default. Journal entries and email addresses are never included. Review before sharing.")
+        if(items.isNotEmpty())builder.setMultiChoiceItems(items.map{it.value}.toTypedArray(),selected){_,i,checked->selected[i]=checked}
+        builder.setNegativeButton("Cancel",null).setPositiveButton("Preview"){_,_->
+            val fields=items.filterIndexed{i,_->selected[i]}.map{it.field}.toSet()
+            val snapshot=SnapshotRules.create(report,fields,now,zone)
+            showSnapshotPreview(snapshot)
+        }.show()
+    }
+    private fun showSnapshotPreview(snapshot:ShareSnapshot){
+        val image=ImageView(this).apply{adjustViewBounds=true;maxHeight=(resources.displayMetrics.heightPixels*0.5).toInt();setImageBitmap(SnapshotShare.bitmap(snapshot));contentDescription=snapshot.text()}
+        val panel=ScrollView(this).apply{addView(image)}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review your snapshot").setView(panel).setNegativeButton("Cancel",null).setNeutralButton("Share text"){_,_->
+            startActivity(android.content.Intent.createChooser(SnapshotShare.textIntent(snapshot),"Share Pulse snapshot"))
+        }.setPositiveButton("Share image"){_,_->
+            lifecycleScope.launch{
+                try{
+                    val intent=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){SnapshotShare.imageIntent(this@MainActivity,snapshot)}
+                    startActivity(android.content.Intent.createChooser(intent,"Share Pulse snapshot"))
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){Toast.makeText(this@MainActivity,"Could not create share image",Toast.LENGTH_SHORT).show()}
+            }
+        }.show()
     }
     private fun syncWeightDay():Boolean {
         val today=DailyRules.day(System.currentTimeMillis(),java.time.ZoneId.systemDefault())
@@ -343,7 +373,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun changed(ok:Boolean){
         Toast.makeText(this,if(ok)"Saved" else "Change could not be saved",Toast.LENGTH_SHORT).show()
-        if(ok){displayedWeightDay=null;refreshDaily();refreshStatus()}
+        if(ok){snapshotSummary=null;SnapshotShare.clear(this);displayedWeightDay=null;refreshDaily();refreshStatus()}
     }
     private fun showWeights(){
         val entries=DailyLog.weights(this)
@@ -630,7 +660,9 @@ class MainActivity : AppCompatActivity() {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val recovery=try{kotlinx.coroutines.withTimeoutOrNull(6500L){RecoveryReader.collect(this@MainActivity)}}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){null}
             val now=java.time.Instant.now()
-            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),manualFields=DailyLog.manualFields(this@MainActivity).copy(journal=emptyList()))
+            val enriched=summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli()))
+            snapshotSummary=enriched
+            val card=EmailHud.render(enriched,BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),manualFields=DailyLog.manualFields(this@MainActivity).copy(journal=emptyList()))
             findViewById<TextView>(R.id.tvDashboard).text=card.body.ifBlank{"No reportable measurements yet"}
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"

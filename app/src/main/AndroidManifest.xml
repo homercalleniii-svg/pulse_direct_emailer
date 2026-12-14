@@ -24,6 +24,9 @@
     </queries>
     <application android:allowBackup="false" android:label="Pulse Direct Emailer"
         android:supportsRtl="true" android:theme="@style/Theme.Pulse">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.snapshots" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/snapshot_paths"/>
+        </provider>
         <receiver android:name=".SleepSignalReceiver" android:exported="false" />
         <receiver android:name=".PulseScheduleReceiver" android:exported="false">
             <intent-filter>
