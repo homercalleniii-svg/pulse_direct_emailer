@@ -12,26 +12,25 @@ object EmailHud {
         scheduledSlot:Long?=null,sleepDurationMs:Long?=null,lab:Boolean=false):HudReport {
         val pulse=s.avgBpm?.let{"$it bpm"}?:"N/A"
         val pulseFlag=s.pulseCoverage?.qualifier.orEmpty()
-        val oxygen=s.avgSpo2?.let{String.format(Locale.US,"%.1f%%",it)}?:"N/A"
-        val oxygenFlag=if(s.avgSpo2!=null&&!BriefingRules.fresh(s.oxygenLatestWall,now.toEpochMilli()))" (stale/age unknown)" else ""
         val awake=s.likelihood.awakePercent
         val state=when{awake==null->"Unknown";awake>50->"Awake $awake% est.";else->"Asleep ${100-awake}% est."}
         val duration=sleepDurationMs?.let{SleepEpisode.durationText(it)}
         val sustained=wakeStatus.startsWith("Sustained wake (est.)")
         val status=when{duration!=null->"Sleep alert $duration est.";sustained->"Sustained wake est.";else->state}
-        val subject="PULSE • HR $pulse$pulseFlag | SpO₂ $oxygen$oxygenFlag | $status"
+        val subject="PULSE • HR $pulse$pulseFlag | $status"
         val latest=s.latestHeart?.let{"${it.value.toInt()} bpm"}?:"N/A"
         val peak=s.peakHeart?.let{"$it bpm"}?:"N/A"
         val missing=BriefingRules.missing(s,now.toEpochMilli())
         val quality=if(missing.isEmpty())"Metrics fresh" else "Missing/stale: "+missing.joinToString(", ").replace("SpO2","SpO₂")
+        val minutes=s.historyMinutes.coerceIn(0,60)
         val timing=scheduledSlot?.let{" • Slot ${stamp(Instant.ofEpochMilli(it),zone)}"}?:""
         val wake=if(sustained)" • "+wakeStatus.removePrefix("Sustained wake (est.): ")+" (est.)" else ""
         val body=listOf(
             "PULSE / BRIEFING • ${stamp(now,zone)} • $kind$timing",
-            "Heart rate: $pulse$pulseFlag avg | Latest $latest | Peak $peak",
-            "Blood oxygen: $oxygen$oxygenFlag avg • ${s.spo2Count} samples",
+            "Heart rate: $pulse$pulseFlag • 60-min sample mean",
+            "Latest: $latest | Peak: $peak | ${s.sampleCount} HR samples",
             "State: $state$wake"+(duration?.let{" • Sleep alert $it est."}?:""),
-            "60-min sample means • $quality"
+            "Data: $quality"+(if(minutes>0)" • $minutes/60 min observed" else "")
         ).joinToString("\n")
         return HudReport(subject,body)
     }

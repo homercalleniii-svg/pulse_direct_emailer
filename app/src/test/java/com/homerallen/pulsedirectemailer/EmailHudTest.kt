@@ -7,8 +7,8 @@ class EmailHudTest {
     private val now=Instant.parse("2026-12-14T15:55:06Z")
     private val zone=ZoneId.of("America/New_York")
     private val s=PulseSummary(null,0,"awake","Health Connect","none","unavailable","SECRET_LAB_MARKER",likelihood=Likelihood(95,"Direct manual interaction"),windowEnd=now,stateObservedWall=now.toEpochMilli())
-    private fun render(summary:PulseSummary=s,lab:Boolean=false,wake:String="Sustained wake not established",kind:String="Manual",slot:Long?=null,duration:Long?=null)=EmailHud.render(summary,"1.17",kind,now,zone,wake,slot,duration,lab)
-    @Test fun compactSections(){val b=render().body;assertEquals(5,b.lines().size);assertTrue(b.contains("Heart rate:"));assertTrue(b.contains("Blood oxygen:"));assertTrue(b.contains("State:"))}
+    private fun render(summary:PulseSummary=s,lab:Boolean=false,wake:String="Sustained wake not established",kind:String="Manual",slot:Long?=null,duration:Long?=null)=EmailHud.render(summary,"1.18",kind,now,zone,wake,slot,duration,lab)
+    @Test fun compactSections(){val b=render().body;assertEquals(5,b.lines().size);assertTrue(b.contains("Heart rate:"));assertTrue(b.contains("Latest:"));assertTrue(b.contains("State:"))}
     @Test fun noLabByDefault()=assertFalse(render().body.contains("SECRET_LAB_MARKER"))
     @Test fun labFlagNeverLeaks()=assertFalse(render(lab=true).body.contains("SECRET_LAB_MARKER"))
     @Test fun missingNeverInvented(){val r=render();assertTrue(r.subject.contains("N/A"));assertTrue(r.body.contains("Missing/stale"))}
@@ -20,7 +20,7 @@ class EmailHudTest {
     @Test fun noFalseSustained()=assertFalse(render().subject.contains("Sustained wake"))
     @Test fun scheduledTimestamp()=assertTrue(render(kind="Scheduled",slot=now.toEpochMilli()).body.contains("Slot Dec 14, 10:55 EST"))
     @Test fun sleepAlert()=assertTrue(render(kind="Sleep alert",duration=75*60_000L).body.contains("Sleep alert 1h 15m est."))
-    @Test fun oxygenAge(){val b=render(s.copy(avgSpo2=97.0,oxygenLatestWall=now.minusSeconds(601).toEpochMilli())).body;assertTrue(b.contains("97.0% (stale/age unknown)"))}
-    @Test fun latestAndPeak(){val b=render(s.copy(latestHeart=MetricPoint("HR",now.toEpochMilli(),82.0,"BLE"),peakHeart=96)).body;assertTrue(b.contains("Latest 82 bpm | Peak 96 bpm"))}
+    @Test fun oxygenNeverInEmail(){val r=render(s.copy(avgSpo2=97.0,oxygenLatestWall=now.toEpochMilli()));assertFalse(r.subject.contains("SpO"));assertFalse(r.body.contains("97.0%"));assertFalse(r.body.contains("oxygen",true))}
+    @Test fun latestAndPeak(){val b=render(s.copy(latestHeart=MetricPoint("HR",now.toEpochMilli(),82.0,"BLE"),peakHeart=96)).body;assertTrue(b.contains("Latest: 82 bpm | Peak: 96 bpm"))}
     @Test fun noHtmlOrMarkdownMarkup(){val b=render().body;assertFalse(b.contains("<html"));assertFalse(b.contains("**"));assertEquals(5,b.lines().size)}
 }

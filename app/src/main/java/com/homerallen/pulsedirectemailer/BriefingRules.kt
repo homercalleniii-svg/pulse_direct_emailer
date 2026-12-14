@@ -4,7 +4,7 @@ object BriefingRules {
     fun fresh(timestamp:Long?,now:Long)=timestamp!=null && timestamp>0L && now-timestamp in 0L until FRESH_MS
     fun missing(s:PulseSummary,now:Long):List<String> = buildList {
         if(s.avgBpm==null) add("pulse") else if(s.pulseCoverage?.fresh!=true || !fresh(s.latestHeart?.time?:runCatching{java.time.Instant.parse(s.latestSampleIso).toEpochMilli()}.getOrNull(),now))add("fresh pulse")
-        if(s.avgSpo2==null) add("SpO2") else if(!fresh(s.oxygenLatestWall,now))add("fresh SpO2")
+        // Oxygen is optional local telemetry, never a prerequisite for sending.
         if(s.likelihood.awakePercent==null || !fresh(s.stateObservedWall,now))add("sleep/wake")
     }
     fun budget(launched:Boolean,requested:Long,now:Long):Long =
