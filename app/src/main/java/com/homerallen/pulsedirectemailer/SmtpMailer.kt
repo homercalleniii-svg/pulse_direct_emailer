@@ -21,25 +21,28 @@ object SmtpMailer {
         put("mail.smtp.ssl.enable", "true")
         put("mail.smtp.sendpartial", "true")
     }
-    internal fun message(session:Session,username:String,toAddress:String,subject:String,bodyText:String)=MimeMessage(session).apply {
+    internal fun message(session:Session,username:String,toAddress:String,subject:String,bodyText:String,ccEmail:String="")=message(session,username,requireNotNull(RecipientRules.plan(toAddress,ccEmail,"")),subject,bodyText)
+    internal fun message(session:Session,username:String,plan:RecipientPlan,subject:String,bodyText:String)=MimeMessage(session).apply {
         setFrom(InternetAddress(username.trim()))
-        setRecipients(Message.RecipientType.TO, InternetAddress.parse(toAddress.trim()))
+        setRecipients(Message.RecipientType.TO,plan.to.toTypedArray())
+        if(plan.cc.isNotEmpty())setRecipients(Message.RecipientType.CC,plan.cc.toTypedArray())
         setSubject(subject,"UTF-8")
         setText(bodyText,"UTF-8")
     }
-    fun sendEmail(username:String,appPassword:String,toAddress:String,subject:String,bodyText:String,bccEmail:String=""):DeliveryResult {
-        val envelope=RecipientRules.envelope(toAddress,bccEmail)
+    fun sendEmail(username:String,appPassword:String,toAddress:String,subject:String,bodyText:String,bccEmail:String="",ccEmail:String=""):DeliveryResult {
+        val plan=requireNotNull(RecipientRules.plan(toAddress,ccEmail,bccEmail))
+        val envelope=plan.envelope
         val cleanPassword=appPassword.replace(" ","").trim()
         val session=Session.getInstance(properties(),object:Authenticator(){
             override fun getPasswordAuthentication()=PasswordAuthentication(username.trim(),cleanPassword)
         })
-        val message=message(session,username,toAddress,subject,bodyText)
+        val message=message(session,username,plan,subject,bodyText)
         return try {
             Transport.send(message,envelope)
-            DeliveryRules.result(envelope,envelope)
+            DeliveryRules.result(plan,envelope)
         } catch(e:SendFailedException){
             // Never retry the entire envelope after any confirmed acceptance.
-            DeliveryRules.partial(envelope,e).also{if(!it.anyAccepted)throw e}
+            DeliveryRules.partial(plan,e).also{if(!it.anyAccepted)throw e}
         }
     }
 }
