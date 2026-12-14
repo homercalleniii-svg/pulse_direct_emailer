@@ -38,38 +38,77 @@ object PulseSchedule {
         PendingIntent.getBroadcast(context, 401, Intent(context, PulseScheduleReceiver::class.java)
             .setAction(ACTION).putExtra(EXTRA_SLOT, slot).putExtra(EXTRA_GENERATION,generation),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    fun enable(context: Context) {
+    fun exactAllowed(c:Context):Boolean = android.os.Build.VERSION.SDK_INT < 31 || alarm(c).canScheduleExactAlarms()
+    @Synchronized fun enable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
         invalidate(context)
         prefs(context).edit().putBoolean("enabled", true).apply()
         scheduleNext(context)
     }
-    fun disable(context: Context) {
+    @Synchronized fun disable(context: Context) {
         prefs(context).edit().putBoolean("enabled", false).apply()
         invalidate(context)
         alarm(context).cancel(intent(context))
+        prefs(context).edit().remove("registered_slot").remove("registered_exact").apply()
         Operations.stamp(context,"next_alarm",0)
         Operations.note(context,"alarm_result","Cancelled")
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
         WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
     }
-    fun scheduleNext(context: Context) {
+    @Synchronized fun scheduleNext(context: Context) {
         if (!prefs(context).getBoolean("enabled", false)) return
         val now = ZonedDateTime.now()
         val times = parseTimes(timesText(context)) ?: parseTimes(DEFAULT_TIMES)!!
         val next = ScheduleRules.next(now,times) ?: return
-        val slot = next.toInstant().toEpochMilli()
+        register(context,next.toInstant().toEpochMilli())
+    }
+    private fun register(context:Context,slot:Long) {
+        val p=prefs(context)
+        val pi=intent(context,slot,p.getLong("generation",0L))
+        var exact=exactAllowed(context)
         try {
-            alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot,prefs(context).getLong("generation",0L)))
+            if(exact) {
+                try { alarm(context).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,slot,pi) }
+                catch(_:SecurityException) { exact=false; alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,slot,pi) }
+            } else alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,slot,pi)
+            p.edit().putLong("registered_slot",slot).putBoolean("registered_exact",exact).apply()
             Operations.stamp(context,"next_alarm",slot)
-            Operations.note(context,"alarm_result","Registered (inexact)")
+            Operations.note(context,"alarm_result",if(exact) "Registered (exact alarm)" else "Registered (inexact alarm)")
         } catch(e:Exception) {
+            p.edit().remove("registered_slot").apply()
             Operations.stamp(context,"next_alarm",0)
             Operations.note(context,"alarm_result","Registration failed: ${e.javaClass.simpleName}")
         }
     }
-    fun onReceive(context: Context, received: Intent) {
-        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
+    private fun enqueueSlot(context:Context,slot:Long,generation:Long) {
+        val p=prefs(context)
+        if(!isCurrent(context,slot,generation) || p.getLong("registered_slot",0)!=slot) return
+        val request=OneTimeWorkRequestBuilder<PulseEmailWorker>().addTag(TAG)
+            .setInputData(workDataOf("slot" to slot,"generation" to generation))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("pulse_slot_${generation}_$slot",ExistingWorkPolicy.KEEP,request)
+        p.edit().remove("registered_slot").apply()
+    }
+    @Synchronized fun recover(context:Context,rearm:Boolean=false) {
+        val p=prefs(context)
+        val slot=p.getLong("registered_slot",0)
+        val changed=rearm || p.getBoolean("registered_exact",false)!=exactAllowed(context)
+        when(AlarmRecoveryRules.decide(enabled(context),slot,System.currentTimeMillis(),changed)) {
+            AlarmRecoveryRules.Action.NONE -> Unit
+            AlarmRecoveryRules.Action.ARM_NEXT -> scheduleNext(context)
+            AlarmRecoveryRules.Action.REARM_EXISTING -> register(context,slot)
+            AlarmRecoveryRules.Action.RECOVER_DUE -> {
+                Operations.stamp(context,"watchdog_recovery")
+                enqueueSlot(context,slot,p.getLong("generation",0L))
+                scheduleNext(context)
+            }
+        }
+    }
+    @Synchronized fun onReceive(context: Context, received: Intent) {
+        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            SleepSignal.restore(context)
+            SleepAlerts.ensureWork(context)
+        }
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_TIME_CHANGED || received.action == Intent.ACTION_TIMEZONE_CHANGED) {
             SleepAlerts.reset(context)
             WakeTracker.reset(context)
@@ -80,15 +119,11 @@ object PulseSchedule {
             Operations.stamp(context,"alarm_callback")
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)
             val generation = received.getLongExtra(EXTRA_GENERATION,-1L)
-            if (isCurrent(context,slot,generation)) {
-                val request = OneTimeWorkRequestBuilder<PulseEmailWorker>()
-                    .addTag(TAG)
-                    .setInputData(workDataOf("slot" to slot, "generation" to generation))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .build()
-                WorkManager.getInstance(context).enqueueUniqueWork("pulse_slot_${generation}_$slot", ExistingWorkPolicy.KEEP, request)
-            }
+            // Reject stale callbacks rather than displacing the next registered alarm.
+            if(prefs(context).getLong("registered_slot",0)!=slot || generation!=prefs(context).getLong("generation",0L)) return
+            enqueueSlot(context,slot,generation)
         }
+        if(received.action == "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") { recover(context,true); return }
         scheduleNext(context)
     }
 }

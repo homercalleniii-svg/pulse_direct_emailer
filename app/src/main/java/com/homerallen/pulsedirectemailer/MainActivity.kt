@@ -216,7 +216,11 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
-        if (::tvStatus.isInitialized) refreshStatus()
+        if (::tvStatus.isInitialized) {
+            PulseSchedule.recover(this,true)
+            SleepAlerts.ensureWork(this)
+            refreshStatus()
+        }
         operationsJob?.cancel()
         operationsJob=lifecycleScope.launch {
             while(true) { tvOperations.text=Operations.describe(this@MainActivity); kotlinx.coroutines.delay(15_000L) }
@@ -289,6 +293,10 @@ class MainActivity : AppCompatActivity() {
             if (SleepSignal.allowed(this)) enableSleepClassifier() else requestMotionPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
         }
         add("Disable Android sleep classifier") { SleepSignal.disable(this); SleepAlerts.reset(this); refreshStatus() }
+        if(android.os.Build.VERSION.SDK_INT>=31) add("Allow exact scheduled alarms") {
+            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:$packageName"))) }
+            catch(_:Exception) { Toast.makeText(this,"Exact alarm settings unavailable.",Toast.LENGTH_SHORT).show() }
+        }
         add("Android app settings / battery") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))
         }
