@@ -150,6 +150,9 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvOperations = findViewById(R.id.tvOperations)
         findViewById<Button>(R.id.btnRefreshOperations).setOnClickListener { refreshStatus() }
+        val syncGarmin=findViewById<CheckBox>(R.id.cbManualGarminSync)
+        syncGarmin.isChecked=ManualGarminBriefing.enabled(this)
+        syncGarmin.setOnCheckedChangeListener { _,checked -> ManualGarminBriefing.setEnabled(this,checked) }
         val labEmail = findViewById<CheckBox>(R.id.cbLabEmail)
         labEmail.isChecked=MailPrefs.labEmail(this)
         labEmail.setOnCheckedChangeListener { _,enabled -> MailPrefs.setLabEmail(this,enabled) }
@@ -198,6 +201,7 @@ class MainActivity : AppCompatActivity() {
             refreshStatus()
         }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
+            if(ManualGarminBriefing.active(this)) { Toast.makeText(this,"Manual briefing already pending.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             val port = validFormPort() ?: return@setOnClickListener
             val active = MailPrefs.load(this)
             val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.appPassword != etAppPassword.text.toString().replace(" ","").trim() || active.smtpHost != etSmtpHost.text.toString().trim() || active.smtpPort != port || active.useSsl != cbUseSsl.isChecked
@@ -208,15 +212,9 @@ class MainActivity : AppCompatActivity() {
             }
             if (!saveConfig()) return@setOnClickListener
             SleepAlerts.reset(this)
-            val button = findViewById<Button>(R.id.btnSendNow)
-            button.isEnabled = false
-            lifecycleScope.launch {
-                try {
-                    val summary = MetricPoller.collect(this@MainActivity, manual=true)
-                    PulseEmailWorker.sendReport(this@MainActivity, summary)
-                    refreshStatus()
-                } finally { button.isEnabled = true }
-            }
+            val status=ManualGarminBriefing.start(this)
+            Toast.makeText(this,status,Toast.LENGTH_LONG).show()
+            refreshStatus()
         }
         findViewById<Button>(R.id.btnStopSchedule).setOnClickListener {
             PulseSchedule.disable(this)

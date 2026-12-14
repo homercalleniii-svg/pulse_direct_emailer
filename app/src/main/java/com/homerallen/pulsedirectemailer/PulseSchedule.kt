@@ -47,6 +47,7 @@ object PulseSchedule {
     }
     @Synchronized fun disable(context: Context) {
         prefs(context).edit().putBoolean("enabled", false).apply()
+        ManualGarminBriefing.cancel(context)
         invalidate(context)
         alarm(context).cancel(intent(context))
         prefs(context).edit().remove("registered_slot").remove("registered_exact").apply()
