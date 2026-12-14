@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import kotlinx.coroutines.ensureActive
 
 data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String, val lastActivityWall: Long = 0L, val interactiveUnlocked: Boolean = false)
 object PhoneActivity {
@@ -17,6 +18,41 @@ object PhoneActivity {
             ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         else ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         return mode == AppOpsManager.MODE_ALLOWED
+    }
+    // Usage access exposes coarse event timestamps, not typed text, touches or scroll contents.
+    // Read only a short window immediately before an email. Never persist app identities.
+    suspend fun observe(context:Context,guard:()->Boolean={true}):PhoneObservation {
+        val start=System.currentTimeMillis()
+        val monotonic=android.os.SystemClock.elapsedRealtime()
+        if(!guard()||!allowed(context))return PhoneObservation(start,start)
+        var latest=0L
+        var unlocked=false
+        return try {
+            val usage=context.getSystemService(UsageStatsManager::class.java)
+            val power=context.getSystemService(PowerManager::class.java)
+            val lock=context.getSystemService(KeyguardManager::class.java)
+            while(guard()) {
+                kotlinx.coroutines.currentCoroutineContext().let { it.ensureActive() }
+                val now=System.currentTimeMillis()
+                unlocked=power.isInteractive&&!lock.isDeviceLocked
+                if(unlocked&&now>=start) {
+                    val events=usage.queryEvents(start,now)
+                    val event=UsageEvents.Event()
+                    while(events.hasNextEvent()) {
+                        events.getNextEvent(event)
+                        if(event.eventType==UsageEvents.Event.USER_INTERACTION&&event.timeStamp in start..now)
+                            latest=maxOf(latest,event.timeStamp)
+                    }
+                }
+                val elapsed=android.os.SystemClock.elapsedRealtime()-monotonic
+                if(elapsed>=PhoneObservationRules.WINDOW_MS) {
+                    val clockValid=kotlin.math.abs((now-start)-elapsed)<=2000L
+                    return PhoneObservation(start,now,latest,unlocked,clockValid&&guard())
+                }
+                kotlinx.coroutines.delay(minOf(PhoneObservationRules.SAMPLE_MS,PhoneObservationRules.WINDOW_MS-elapsed))
+            }
+            PhoneObservation(start,System.currentTimeMillis())
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){PhoneObservation(start,System.currentTimeMillis())}
     }
     fun read(context: Context): PhoneActivitySignal {
         if (Build.VERSION.SDK_INT < 28 || !allowed(context))

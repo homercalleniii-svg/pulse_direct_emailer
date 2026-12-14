@@ -13,12 +13,12 @@ object EmailHud {
         val pulse=s.avgBpm?.let{"$it bpm"}
         val pulseFlag=s.pulseCoverage?.qualifier.orEmpty()
         val awake=s.likelihood.awakePercent
-        val state=when{awake==null->"Unknown";awake>50->"Awake $awake% est.";else->"Asleep ${100-awake}% est."}
+        val state=when{awake==null->"Unknown";s.likelihood.reason.startsWith("Active phone interaction observed")->"Awake • active phone use (high confidence)";awake>50->"Awake $awake% est.";else->"Asleep ${100-awake}% est."}
         val duration=sleepDurationMs?.let{SleepEpisode.durationText(it)}
         val sustained=wakeStatus.startsWith("Sustained wake (est.)")
         val status=when{duration!=null->"Sleep alert $duration est.";sustained->"Sustained wake est.";else->state}
         val r=s.recovery
-        val subject=listOfNotNull("PULSE",pulse?.let{"HR $it$pulseFlag"},status,r?.energy?.let{"Energy $it/100 est."}).joinToString(" | ")
+        val subject="1 PULSE"
         val latest=s.latestHeart?.let{"Latest: ${it.value.toInt()} bpm"}
         val peak=s.peakHeart?.let{"Peak: $it bpm"}
         val missing=BriefingRules.missing(s,now.toEpochMilli())

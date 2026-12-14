@@ -31,13 +31,18 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
                 MailPrefs.setLastStatus(context, "Skipped: Check sender, app password, recipient and optional BCC.")
                 return false
             }
+            val observation=PhoneActivity.observe(context,guard)
+            if(!guard())return false
+            // New interaction invalidates a pending sleep alert even if the screen relocks.
+            if(sleepDurationMs!=null && observation.activeInteraction)return false
+            val observed=if(observation.strongWake)summary.copy(likelihood=PhoneObservationRules.apply(summary.likelihood,observation),sleepState="awake — phone interaction",stateObservedWall=observation.interactionWall,wakeEvidenceWall=if(kind=="Manual")0L else observation.interactionWall,diagnostic=summary.diagnostic+"\nPre-send: user interaction detected in 15s phone activity window.") else summary
             val now=java.time.Instant.now()
             val zone=java.time.ZoneId.systemDefault()
             val nowStr=now.atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
-            val pulse=summary.avgBpm?.let{"$it BPM"} ?: "Unavailable"
-            val state=summary.likelihood.label()
-            MetricHistory.logSummary(context,summary,"$kind report")
-            val hud=EmailHud.render(summary,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,summary),
+            val pulse=observed.avgBpm?.let{"$it BPM"} ?: "Unavailable"
+            val state=observed.likelihood.label()
+            MetricHistory.logSummary(context,observed,"$kind report")
+            val hud=EmailHud.render(observed,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,observed),
                 scheduledSlot,sleepDurationMs,false)
             return try {
                 withContext(Dispatchers.IO) {
