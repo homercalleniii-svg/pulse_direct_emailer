@@ -19,9 +19,21 @@ object MailPrefs {
     private const val PREFS_NAME = "pulse_direct_mail_prefs"
     fun load(context: Context): MailConfig {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val encrypted = sp.getString("app_password_enc", null)
+        val password = if (encrypted != null) {
+            try { CredentialVault.open(encrypted) } catch (_: Exception) { "" }
+        } else {
+            val legacy = sp.getString("app_password", "") ?: ""
+            if (legacy.isNotEmpty()) {
+                // Migrate only after encryption succeeds; never overwrite with plaintext.
+                try { sp.edit().putString("app_password_enc", CredentialVault.seal(legacy)).remove("app_password").commit() }
+                catch (_: Exception) { }
+            }
+            legacy
+        }
         return MailConfig(
             senderEmail = sp.getString("sender_email", "") ?: "",
-            appPassword = sp.getString("app_password", "") ?: "",
+            appPassword = password,
             recipientEmail = sp.getString("recipient_email", "") ?: "",
             smtpHost = sp.getString("smtp_host", "smtp.gmail.com") ?: "smtp.gmail.com",
             smtpPort = sp.getInt("smtp_port", 465),
@@ -34,9 +46,11 @@ object MailPrefs {
     }
     fun save(context: Context, senderEmail: String, appPassword: String, recipientEmail: String,
         smtpHost: String, smtpPort: Int, useSsl: Boolean, deviceLabel: String, intervalHours: Int, fallbackBpm: Int) {
+        val sealed = CredentialVault.seal(appPassword.replace(" ", "").trim())
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString("sender_email", senderEmail.trim())
-            .putString("app_password", appPassword.replace(" ", "").trim())
+            .putString("app_password_enc", sealed)
+            .remove("app_password")
             .putString("recipient_email", recipientEmail.trim())
             .putString("smtp_host", smtpHost.trim().ifEmpty { "smtp.gmail.com" })
             .putInt("smtp_port", if (smtpPort in 1..65535) smtpPort else 465)

@@ -27,15 +27,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Restore private persistent signing key when configured
+        env:
+          PULSE_DEBUG_KEYSTORE_B64: ${{ secrets.PULSE_DEBUG_KEYSTORE_B64 }}
+        shell: bash
+        run: |
+          if [[ -n "$PULSE_DEBUG_KEYSTORE_B64" ]]; then
+            umask 077
+            mkdir -p "$HOME/.android"
+            printf '%s' "$PULSE_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          else
+            echo "::warning::Persistent signing key not configured; APK updates may require uninstall."
+          fi
       - name: Build debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
       - name: Verify signed APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.5.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.5.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.6.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.6.apk
           cd dist
-          sha256sum Pulse-Direct-Emailer-1.5.apk > SHA256SUMS.txt
+          sha256sum Pulse-Direct-Emailer-1.6.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: PulseDirectEmailer-debug-apk
