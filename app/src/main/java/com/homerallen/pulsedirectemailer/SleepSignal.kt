@@ -11,7 +11,7 @@ import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.SleepClassifyEvent
 import com.google.android.gms.location.SleepSegmentRequest
 
-data class SleepSignalReading(val high: Boolean, val low: Boolean, val note: String)
+data class SleepSignalReading(val high: Boolean, val low: Boolean, val note: String, val motion: Boolean = false)
 object SleepSignal {
     private const val PREF = "optional_sleep_classifier"
     private const val ACTION = "com.homerallen.pulsedirectemailer.SLEEP_CLASSIFIER"
@@ -48,7 +48,8 @@ object SleepSignal {
             if (time > now || time <= p.getLong("time", 0L)) continue
             p.edit().putLong("previous_time", p.getLong("time", 0L))
                 .putInt("previous_confidence", p.getInt("confidence", -1))
-                .putLong("time", time).putInt("confidence", event.confidence).apply()
+                .putLong("time", time).putInt("confidence", event.confidence)
+                .putInt("motion", event.motion).apply()
         }
     }
     fun read(c: Context): SleepSignalReading {
@@ -65,7 +66,8 @@ object SleepSignal {
         val consecutive = previous > 0 && t - previous in 1L..20L*60000L
         return SleepSignalReading(consecutive && score >= 85 && prior >= 85,
             consecutive && score in 0..20 && prior in 0..20,
-            "Android sleep classifier: $score/100, age ${(now-t)/60000} min; previous score $prior. Classifier score is not a validated personal probability.")
+            "Android sleep classifier: $score/100, age ${(now-t)/60000} min; previous score $prior. Classifier score is not a validated personal probability. Motion indicator: ${p.getInt("motion", -1)}.",
+            motion = now-t <= 10L*60000L && p.getInt("motion", -1) > 0)
     }
 }
 class SleepSignalReceiver : BroadcastReceiver() {

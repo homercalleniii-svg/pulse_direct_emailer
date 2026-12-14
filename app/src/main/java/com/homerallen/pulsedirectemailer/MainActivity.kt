@@ -119,6 +119,7 @@ class MainActivity : AppCompatActivity() {
                 val granted = client.permissionController.getGrantedPermissions()
                 val requested = HealthSummaryReader.REQUIRED_PERMISSIONS.toMutableSet()
                 requested.add(HealthSummaryReader.STEPS)
+                requested.add(HealthSummaryReader.OXYGEN)
                 if (HealthSummaryReader.backgroundSupported(client)) requested.add(HealthSummaryReader.BACKGROUND)
                 if (granted.containsAll(requested)) {
                     Toast.makeText(this@MainActivity, "Health Connect permissions already granted.", Toast.LENGTH_SHORT).show()
@@ -131,7 +132,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
-            tvStatus.text = "Current reading: $pulse | state=${summary.sleepState}\n${summary.diagnostic}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
+            val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
+            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${summary.diagnostic}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
         }
     }
 }

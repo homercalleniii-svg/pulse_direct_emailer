@@ -23,11 +23,12 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
                 return true
             }
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
-            val state = summary.sleepState
+            val state = summary.likelihood.label()
+            val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
             val nowStr = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
             val sampleNote = if (summary.avgBpm != null) " (${summary.sampleCount} readings)" else ""
-            val subject = "Pulse Metric | $pulse | ${state.replaceFirstChar { it.uppercase() }}"
-            val body = "Pulse (preceding 60 min average): $pulse$sampleNote. Sleep/wake state: $state. Sent at $nowStr.\n\nData quality and state evidence:\n${summary.diagnostic}"
+            val subject = "$pulse, SpO₂ $oxygen, $state"
+            val body = "Pulse (preceding 60 min average): $pulse$sampleNote. SpO₂ (preceding 60 min average): $oxygen (${summary.spo2Count} readings). Sleep/wake: $state. Sent at $nowStr. Percent is a heuristic score, not a calibrated probability.\n\nData quality and state evidence:\n${summary.diagnostic}"
             return try {
                 withContext(Dispatchers.IO) {
                     SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, subject, body)

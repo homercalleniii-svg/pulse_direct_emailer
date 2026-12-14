@@ -7,6 +7,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Instant
@@ -17,13 +18,17 @@ import kotlin.math.roundToInt
 data class PulseSummary(
     val avgBpm: Int?, val sampleCount: Int, val sleepState: String,
     val source: String, val latestSampleIso: String, val readingType: String,
-    val diagnostic: String
+    val diagnostic: String,
+    val avgSpo2: Double? = null,
+    val spo2Count: Int = 0,
+    val likelihood: Likelihood = Likelihood(null, "Insufficient evidence")
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
     val SLEEP = HealthPermission.getReadPermission(SleepSessionRecord::class)
     const val BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
     val STEPS = HealthPermission.getReadPermission(StepsRecord::class)
+    val OXYGEN = HealthPermission.getReadPermission(OxygenSaturationRecord::class)
     val REQUIRED_PERMISSIONS = setOf(HEART, SLEEP)
     fun backgroundSupported(client: HealthConnectClient): Boolean =
         client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
@@ -123,6 +128,34 @@ object HealthSummaryReader {
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) { notes.add("Sleep query failed: ${ex.javaClass.simpleName}.") }
         }
+        var avgSpo2: Double? = null
+        var spo2Count = 0
+        if (OXYGEN in granted) {
+            try {
+                val oxygen = sortedMapOf<Instant, MutableList<Double>>()
+                var token: String? = null
+                do {
+                    val response = client.readRecords(ReadRecordsRequest(
+                        recordType = OxygenSaturationRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(start, now),
+                        pageToken = token))
+                    for (record in response.records) {
+                        val percent = record.percentage.value
+                        if (!record.time.isBefore(start) && !record.time.isAfter(now) &&
+                            percent.isFinite() && percent > 0.0 && percent <= 100.0) {
+                            oxygen.getOrPut(record.time) { mutableListOf() }.add(percent)
+                        }
+                    }
+                    token = response.pageToken
+                } while (token != null)
+                spo2Count = oxygen.size
+                if (spo2Count > 0) {
+                    avgSpo2 = oxygen.values.map { it.average() }.average()
+                    notes.add("SpO2: $spo2Count distinct readings in preceding hour; last ${oxygen.lastKey()}. Sample mean, not continuous oxygen monitoring.")
+                } else notes.add("SpO2 unavailable: no synced oxygen readings in preceding hour.")
+            } catch (ex: CancellationException) { throw ex }
+              catch (ex: Exception) { notes.add("SpO2 query failed: ${ex.javaClass.simpleName}.") }
+        } else notes.add("Blood oxygen read permission missing.")
         val activity = PhoneActivity.read(context)
         notes.add(activity.note)
         val classifier = SleepSignal.read(context)
@@ -153,12 +186,14 @@ object HealthSummaryReader {
         val fresh = latest?.isAfter(now.minus(10, ChronoUnit.MINUTES)) == true
         val covered = hourly.keys.firstOrNull()?.isBefore(now.minus(40, ChronoUnit.MINUTES)) == true
         val lowerPulse = fresh && covered && count >= 10 && avg != null && reference != null && avg <= reference - 5L
-        state = StateFusion.evaluate(StateEvidence(
+        val evidence = StateEvidence(
             manual = manualInteraction, reportedStage = state, recentUnlock = activity.recentUnlock,
             inactivePhone = activity.inactiveFor90Minutes, recentSteps = recentSteps,
             sleepClassifierHigh = classifier.high, sleepClassifierLow = classifier.low,
-            lowerRecentPulse = lowerPulse))
-        notes.add("State inference: $state. Wearable stages are device estimates; indirect signals are not medical confirmation.")
+            lowerRecentPulse = lowerPulse, phoneMotion = classifier.motion)
+        state = StateFusion.evaluate(evidence)
+        val likelihood = StateFusion.likelihood(evidence)
+        notes.add("State inference: ${likelihood.label()}. Reason: ${likelihood.reason}. Percent is a coarse uncalibrated heuristic, not a clinical probability. SpO2 is not used to infer sleep.")
         if (manualInteraction) notes.add("Manual send initiated on phone.")
         try {
             notes.add(if (!backgroundSupported(client)) "Background health access not supported on this device."
@@ -166,8 +201,8 @@ object HealthSummaryReader {
                 else "Background health read permission granted.")
         } catch (ex: Exception) { notes.add("Background capability could not be checked.") }
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
-            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"))
+            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood)
     }
     private fun unavailable(reason: String, manual: Boolean) =
-        PulseSummary(null, 0, if (manual) "awake — detected" else "unknown", "Health Connect", "none", "unavailable", reason)
+        PulseSummary(null, 0, if (manual) "awake — detected" else "unknown", "Health Connect", "none", "unavailable", reason, likelihood = StateFusion.likelihood(StateEvidence(manual = manual)))
 }
