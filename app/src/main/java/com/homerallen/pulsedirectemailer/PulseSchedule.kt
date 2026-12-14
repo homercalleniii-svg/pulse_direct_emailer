@@ -21,6 +21,7 @@ object PulseSchedule {
         p.edit().putLong("generation",p.getLong("generation",0L)+1).apply()
         WorkManager.getInstance(c).cancelAllWorkByTag(TAG)
     }
+    fun enabled(c:Context) = prefs(c).getBoolean("enabled",false)
     const val DEFAULT_TIMES = "02:01, 06:01, 10:01, 14:01, 18:01, 22:01"
     fun parseTimes(raw: String): List<java.time.LocalTime>? {
         val pieces = raw.split(Regex("[,;\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -62,6 +63,7 @@ object PulseSchedule {
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_TIME_CHANGED || received.action == Intent.ACTION_TIMEZONE_CHANGED) {
             SleepAlerts.reset(context)
+            WakeTracker.reset(context)
             invalidate(context)
         }
         if (!prefs(context).getBoolean("enabled", false)) return

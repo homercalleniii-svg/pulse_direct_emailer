@@ -21,7 +21,8 @@ data class PulseSummary(
     val diagnostic: String,
     val avgSpo2: Double? = null,
     val spo2Count: Int = 0,
-    val likelihood: Likelihood = Likelihood(null, "Insufficient evidence")
+    val likelihood: Likelihood = Likelihood(null, "Insufficient evidence"),
+    val wakeEvidenceWall: Long = 0L
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
@@ -209,6 +210,9 @@ object HealthSummaryReader {
         notes.add("Pulse corroboration: fresh=$fresh, span reaches beyond 40 min=$covered, count=$count, reference median=${reference ?: "N/A"}, reduced pulse=$lowerPulse. Oxygen not a state classifier input.")
         state = StateFusion.evaluate(evidence)
         val likelihood = StateFusion.likelihood(evidence)
+        // Use new timestamped phone activity, or a current wearable awake stage as a repeated current observation.
+        val wakeEvidence = if (manualInteraction) 0L else if (activity.recentUnlock) activity.lastActivityWall else if (state.startsWith("awake — wearable")) now.toEpochMilli() else 0L
+        notes.add("Sustained-wake evidence: " + if(wakeEvidence>0) "qualifying timed activity or wearable awake stage" else "no qualifying timed evidence; movement/pulse/oxygen alone do not count.")
         notes.add("State inference: ${likelihood.label()}. Reason: ${likelihood.reason}. Percent is a coarse uncalibrated heuristic, not a clinical probability. SpO2 is not used to infer sleep.")
         if (manualInteraction) notes.add("Manual send initiated on phone.")
         try {
@@ -217,13 +221,13 @@ object HealthSummaryReader {
                 else "Background health read permission granted.")
         } catch (ex: Exception) { notes.add("Background capability could not be checked.") }
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
-            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood)
+            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence)
     }
     private fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
         val phone = PhoneActivity.read(context)
         val classifier = SleepSignal.read(context)
         val e = StateEvidence(manual=manual,recentUnlock=phone.recentUnlock,inactivePhone=phone.inactiveFor90Minutes,sleepClassifierHigh=classifier.high,sleepClassifierLow=classifier.low,phoneMotion=classifier.motion,interactiveUnlocked=phone.interactiveUnlocked)
         val likelihood = StateFusion.likelihood(e)
-        return PulseSummary(null,0,StateFusion.evaluate(e),"Health Connect","none","unavailable",listOf(reason,phone.note,classifier.note,"State inference: ${likelihood.label()}; ${likelihood.reason}. Health signals unavailable.").joinToString("\n"),likelihood=likelihood)
+        return PulseSummary(null,0,StateFusion.evaluate(e),"Health Connect","none","unavailable",listOf(reason,phone.note,classifier.note,"State inference: ${likelihood.label()}; ${likelihood.reason}. Health signals unavailable.").joinToString("\n"),likelihood=likelihood,wakeEvidenceWall=if(!manual && phone.recentUnlock)phone.lastActivityWall else 0L)
     }
 }

@@ -357,7 +357,7 @@ class MainActivity : AppCompatActivity() {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
-            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"
+            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\n${WakeTracker.label(this@MainActivity,summary)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"
         }
     }
 }

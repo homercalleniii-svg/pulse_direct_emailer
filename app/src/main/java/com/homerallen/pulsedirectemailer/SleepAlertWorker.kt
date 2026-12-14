@@ -17,9 +17,9 @@ object SleepAlerts {
         if (enabled != enabled(c) || threshold != threshold(c)) reset(c)
         p.edit().putBoolean("enabled", enabled).putInt("threshold", threshold.coerceIn(80,95)).apply()
         val wm = WorkManager.getInstance(c)
-        if (enabled) wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP,
+        if (enabled || PulseSchedule.enabled(c)) wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SleepAlertWorker>(15, TimeUnit.MINUTES).build())
-        else wm.cancelUniqueWork(WORK)
+        else { wm.cancelUniqueWork(WORK); WakeTracker.reset(c) }
     }
     @Synchronized fun reset(c: Context) {
         prefs(c).edit().remove("start").remove("last").remove("last_wall").remove("sent")
@@ -66,9 +66,11 @@ object SleepAlerts {
 class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,params) {
     override suspend fun doWork(): Result {
         val c = applicationContext
-        if (!SleepAlerts.enabled(c)) return Result.success()
+        if (!SleepAlerts.enabled(c) && !PulseSchedule.enabled(c)) return Result.success()
         val started = System.currentTimeMillis()
         val summary = HealthSummaryReader.getHourlySummary(c)
+        if (SleepAlerts.enabled(c) || PulseSchedule.enabled(c)) WakeTracker.record(c,summary)
+        if (!SleepAlerts.enabled(c)) return Result.success()
         val awake = summary.likelihood.awakePercent
         val high = awake != null && 100-awake >= SleepAlerts.threshold(c)
         val phone = PhoneActivity.read(c)
