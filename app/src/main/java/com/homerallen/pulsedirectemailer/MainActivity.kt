@@ -284,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         }
         add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
-        add("Health Connect: heart rate, oxygen, sleep, steps and background") { requestHealthConnectAccess() }
+        add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
             try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             catch (_: Exception) { Toast.makeText(this,"Usage access settings unavailable.",Toast.LENGTH_SHORT).show() }
@@ -309,7 +309,7 @@ class MainActivity : AppCompatActivity() {
                 if (HealthConnectClient.getSdkStatus(this@MainActivity)==HealthConnectClient.SDK_AVAILABLE) {
                     val client = HealthConnectClient.getOrCreate(this@MainActivity)
                     val granted = client.permissionController.getGrantedPermissions()
-                    for ((label,key) in listOf("Heart rate" to HealthSummaryReader.HEART,"SpO₂" to HealthSummaryReader.OXYGEN,"Sleep" to HealthSummaryReader.SLEEP,"Steps" to HealthSummaryReader.STEPS,"Background health" to HealthSummaryReader.BACKGROUND))
+                    for ((label,key) in listOf("Heart rate" to HealthSummaryReader.HEART,"SpO₂" to HealthSummaryReader.OXYGEN,"Sleep" to HealthSummaryReader.SLEEP,"Steps" to HealthSummaryReader.STEPS,"HRV" to RecoveryReader.HRV,"Resting heart rate" to RecoveryReader.RESTING,"Background health" to HealthSummaryReader.BACKGROUND))
                         lines.add("$label: ${if(key in granted) "Granted" else "Not granted"}")
                 } else lines.add("Health Connect unavailable")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { lines.add("Health permission status unavailable") }
@@ -361,6 +361,8 @@ class MainActivity : AppCompatActivity() {
                 val requested = HealthSummaryReader.REQUIRED_PERMISSIONS.toMutableSet()
                 requested.add(HealthSummaryReader.STEPS)
                 requested.add(HealthSummaryReader.OXYGEN)
+                requested.add(RecoveryReader.HRV)
+                requested.add(RecoveryReader.RESTING)
                 if (HealthSummaryReader.backgroundSupported(client)) requested.add(HealthSummaryReader.BACKGROUND)
                 if (granted.containsAll(requested)) {
                     Toast.makeText(this@MainActivity, "Health Connect permissions already granted.", Toast.LENGTH_SHORT).show()

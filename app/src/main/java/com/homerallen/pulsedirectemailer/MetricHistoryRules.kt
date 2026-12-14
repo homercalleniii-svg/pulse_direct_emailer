@@ -11,6 +11,8 @@ object MetricHistoryRules {
         "HR" -> p.value in 1.0..300.0
         "O2" -> p.value>0.0 && p.value<=100.0
         "STATE" -> p.value in 0.0..100.0
+        "HRV" -> p.value>0.0 && p.value<=1000.0
+        "RHR" -> p.value in 1.0..300.0
         else -> false
     }
     fun inHour(points:List<MetricPoint>,metric:String,now:Long)=points.filter{valid(it)&&it.metric==metric&&it.time in (now-HOUR)..now}

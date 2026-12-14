@@ -53,6 +53,13 @@ object MetricHistory {
                 put("oxygen_samples",s.spo2Count);put("oxygen_latest_time",s.oxygenLatestWall?:org.json.JSONObject.NULL)
                 put("state",s.sleepState);put("awake_estimate",s.likelihood.awakePercent?:org.json.JSONObject.NULL)
                 put("state_observed",s.stateObservedWall?:org.json.JSONObject.NULL);put("state_reason",s.likelihood.reason)
+                s.recovery?.let{r->
+                    put("reserve",r.reserve?:org.json.JSONObject.NULL);put("energy",r.energy?:org.json.JSONObject.NULL)
+                    put("recovery_as_of",r.asOf);put("recovery_evidence",r.evidence);put("steps_since_sleep",r.steps?:org.json.JSONObject.NULL)
+                    r.night?.let{n->put("sleep_start",n.start);put("sleep_end",n.end);put("sleep_minutes",n.sleepMinutes?:org.json.JSONObject.NULL);put("sleep_quality",n.quality?:org.json.JSONObject.NULL);put("sleep_efficiency",n.efficiency?:org.json.JSONObject.NULL);put("stage_coverage",n.coverage);put("sleep_source",n.source)}
+                    r.hrv?.let{v->put("hrv_rmssd",v.latest);put("hrv_reference",v.reference?:org.json.JSONObject.NULL);put("hrv_source",v.source);put("hrv_time",v.time);put("hrv_baseline_days",v.baselineDays)}
+                    r.resting?.let{v->put("resting_hr",v.latest);put("resting_reference",v.reference?:org.json.JSONObject.NULL);put("resting_source",v.source);put("resting_time",v.time);put("resting_baseline_days",v.baselineDays)}
+                }
                 put("sources",org.json.JSONArray(s.dataOrigins.toList()))
                 put("diagnostics",s.diagnostic)
                 s.pollStats?.let{put("poll_ms",it.elapsedMs);put("poll_attempts",it.attempts);put("poll_timeouts",it.queryTimeouts);put("missing",org.json.JSONArray(it.missing))}

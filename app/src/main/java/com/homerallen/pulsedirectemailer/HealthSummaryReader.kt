@@ -32,7 +32,8 @@ data class PulseSummary(
     val latestHeart:MetricPoint?=null,
     val peakHeart:Int?=null,
     val oxygenLatestWall:Long?=null,
-    val stateObservedWall:Long?=null
+    val stateObservedWall:Long?=null,
+    val recovery:RecoverySnapshot?=null
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)

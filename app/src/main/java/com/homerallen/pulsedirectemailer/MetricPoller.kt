@@ -32,7 +32,8 @@ object MetricPoller {
         currentCoroutineContext().ensureActive()
         direct.cancelAndJoin()
         val snapshot=latest ?: HealthSummaryReader.unavailable(c,"No completed Health Connect query during pre-send polling.",manual)
-        val result=MetricHistory.enrich(c,snapshot.copy(windowEnd=java.time.Instant.now()))
+        val recovery=try { withTimeoutOrNull(6500L){RecoveryReader.collect(c)} } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(_:Exception){null}
+        val result=MetricHistory.enrich(c,snapshot.copy(windowEnd=java.time.Instant.now(),recovery=recovery))
         val missing=missing(result)
         val elapsed=SystemClock.elapsedRealtime()-start
         result.copy(pollStats=PollStats(elapsed,attempts,timeouts,missing),diagnostic=result.diagnostic+"\nPre-send sensor polling: ${elapsed/1000.0}s; $attempts queries started; $timeouts query timeouts. "+

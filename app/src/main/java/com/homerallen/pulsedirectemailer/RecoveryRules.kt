@@ -1,0 +1,65 @@
+package com.homerallen.pulsedirectemailer
+
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+data class SleepSlice(val start:Long,val end:Long,val asleep:Boolean?)
+data class NightSession(val start:Long,val end:Long,val stages:List<SleepSlice>,val source:String)
+data class NightRecovery(val start:Long,val end:Long,val sleepMinutes:Int?,val efficiency:Int?,val coverage:Int,val quality:Int?,val source:String)
+data class DailySignal(val latest:Double,val reference:Double?,val time:Long,val source:String,val baselineDays:Int)
+data class RecoverySnapshot(val night:NightRecovery?=null,val steps:Long?=null,val hrv:DailySignal?=null,val resting:DailySignal?=null,val reserve:Int?=null,val energy:Int?=null,val evidence:String="Unavailable",val asOf:Long=0L)
+object RecoveryRules {
+    const val HOUR=3_600_000L
+    fun night(sessions:List<NightSession>,now:Long,zone:ZoneId):NightRecovery? {
+        val date=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val midnight=date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val morning=date.atTime(9,0).atZone(zone).toInstant().toEpochMilli()
+        val selected=sessions.filter{it.start>0 && it.end<=now && it.end-it.start>=3*HOUR && it.end>=midnight && it.start<morning && it.end-it.start<=16*HOUR}
+            .maxWithOrNull(compareBy<NightSession>{minOf(it.end,morning)-maxOf(it.start,midnight)}.thenBy{it.end-it.start}.thenBy{it.end})?:return null
+        val stages=selected.stages.mapNotNull{val a=maxOf(it.start,selected.start);val b=minOf(it.end,selected.end);if(b>a)SleepSlice(a,b,it.asleep) else null}
+        val bounds=stages.flatMap{listOf(it.start,it.end)}.distinct().sorted()
+        var asleep=0L;var awake=0L
+        for((a,b) in bounds.zipWithNext()) {
+            val types=stages.filter{it.start<=a && it.end>=b}.map{it.asleep}.toSet()
+            if(types==setOf(true))asleep+=b-a
+            if(types==setOf(false))awake+=b-a
+        }
+        val known=asleep+awake
+        val coverage=(100.0*known/(selected.end-selected.start)).roundToInt().coerceIn(0,100)
+        if(known==0L || coverage<80)return NightRecovery(selected.start,selected.end,null,null,coverage,null,selected.source)
+        val efficiency=100.0*asleep/known
+        val durationScore=(asleep.toDouble()/(8*HOUR)).coerceIn(0.0,1.0)*100
+        val score=(0.7*durationScore+0.3*efficiency).roundToInt().coerceIn(0,100)
+        return NightRecovery(selected.start,selected.end,(asleep/60000).toInt(),efficiency.roundToInt(),coverage,score,selected.source)
+    }
+    fun signal(points:List<MetricPoint>,now:Long,zone:ZoneId):DailySignal? {
+        val valid=points.filter{it.value.isFinite()&&it.value>0&&it.time in (now-7*24*HOUR)..now&&it.source.isNotBlank()}
+        val last=valid.maxByOrNull{it.time}?:return null
+        if(now-last.time>24*HOUR)return null
+        val date=Instant.ofEpochMilli(last.time).atZone(zone).toLocalDate()
+        val days=valid.filter{it.source==last.source&&Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate()<date}
+            .groupBy{Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate()}
+            .values.map{median(it.map{p->p.value})}
+        return DailySignal(last.value,if(days.size>=3)median(days) else null,last.time,last.source,days.size)
+    }
+    private fun median(values:List<Double>):Double {val a=values.sorted();return (a[(a.size-1)/2]+a[a.size/2])/2}
+    fun calculate(night:NightRecovery?,steps:Long?,hrv:DailySignal?,resting:DailySignal?,now:Long,zone:ZoneId):RecoverySnapshot {
+        val base=RecoverySnapshot(night,steps,hrv,resting,asOf=now)
+        val quality=night?.quality?:return base
+        val elapsed=now-night.end
+        if(elapsed !in 0L..24*HOUR)return base
+        val hours=elapsed.toDouble()/HOUR
+        val stepDrain=steps?.takeIf{it>=0}?.let{(it/1000.0).coerceAtMost(15.0)}?:0.0
+        val hrvDrain=hrv?.reference?.takeIf{it>0}?.let{((1-hrv.latest/it)*25).coerceIn(0.0,15.0)}?:0.0
+        val restingDrain=resting?.reference?.let{((resting.latest-it)*0.8).coerceIn(0.0,12.0)}?:0.0
+        val reserve=(quality-hours*3-stepDrain-hrvDrain-restingDrain).roundToInt().coerceIn(0,100)
+        val localHour=Instant.ofEpochMilli(now).atZone(zone).hour
+        val nightPenalty=if(localHour in 0..5)10 else 0
+        val inertia=if(elapsed<30*60000L)10 else 0
+        val energy=(reserve-nightPenalty-inertia).coerceIn(0,100)
+        val inputs=1+listOf(steps!=null,hrv?.reference!=null,resting?.reference!=null).count{it}
+        return base.copy(reserve=reserve,energy=energy,evidence=if(inputs==4)"Full model inputs" else "Partial inputs ($inputs/4)")
+    }
+    fun duration(minutes:Int?):String=minutes?.let{"${it/60}h ${it%60}m"}?:"N/A"
+}
