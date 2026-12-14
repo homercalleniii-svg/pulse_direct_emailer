@@ -62,13 +62,27 @@ jobs:
           name: Pulse-unit-test-results
           path: app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: warn
-      - name: Upload release bundle and lint report
+      - name: Upload complete release lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-release-lint
+          path: |
+            app/build/reports/lint-results-release.*
+            app/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt
+          if-no-files-found: warn
+      - name: Verify unsigned release bundle
+        run: |
+          mkdir -p release-dist
+          cp app/build/outputs/bundle/release/app-release.aab release-dist/Pulse-Direct-Emailer-3.3-build37-unsigned.aab
+          cd release-dist
+          unzip -t Pulse-Direct-Emailer-3.3-build37-unsigned.aab
+          sha256sum Pulse-Direct-Emailer-3.3-build37-unsigned.aab > SHA256SUMS.txt
+      - name: Upload unsigned release bundle
         uses: actions/upload-artifact@v4
         with:
           name: Pulse-release-candidate-unsigned
-          path: |
-            app/build/outputs/bundle/release/*.aab
-            app/build/reports/lint-results-release.html
+          path: release-dist/
           if-no-files-found: error
       - name: Verify signed APK
         run: |

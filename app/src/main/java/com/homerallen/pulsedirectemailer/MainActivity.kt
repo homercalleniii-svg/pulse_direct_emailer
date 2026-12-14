@@ -601,8 +601,14 @@ class MainActivity : AppCompatActivity() {
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
-            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-            catch (_: Exception) { Toast.makeText(this,"Usage access settings unavailable.",Toast.LENGTH_SHORT).show() }
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Optional phone activity access")
+                .setMessage("Pulse reads screen, unlock and coarse app-activity event timestamps to improve awake/asleep estimates, including before background email reports. It does not retain app names, typed text or message contents. Only the resulting wellness estimate can appear in reports to your chosen recipients. You can decline or revoke this access in Android Settings; other data sources will still work.")
+                .setNegativeButton("Not now",null)
+                .setPositiveButton("Open Android settings"){_,_->
+                    try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    catch (_: Exception) { Toast.makeText(this,"Usage access settings unavailable.",Toast.LENGTH_SHORT).show() }
+                }.show()
         }
         add("Enable Android sleep classifier / motion") {
             if (SleepSignal.allowed(this)) enableSleepClassifier() else requestMotionPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)

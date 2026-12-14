@@ -1,0 +1,5 @@
+# Build 37 permission and lint review
+
+PACKAGE_USAGE_STATS is an optional special access controlled by Android's usage-stats AppOp, not an ordinary runtime permission. The declaration is retained with a narrowly scoped ProtectedPermissions lint exception on that one manifest element. No global lint disable, baseline, privileged grant or runtime request. PhoneActivity checks AppOps and fails closed, rechecks during observation and before returning completed evidence. The Settings button explains the data, purpose, recipient sharing and opt-out before opening Android Settings.
+
+Release lint is still a blocking gate. CI always uploads its available HTML/XML/text reports, including on failure. Build 36 reported 145 warnings but did not publish the full report; those warnings cannot be individually audited until a full report exists. The release AAB is intentionally unsigned; production upload signing remains required. Debug APK signature verification remains separate.

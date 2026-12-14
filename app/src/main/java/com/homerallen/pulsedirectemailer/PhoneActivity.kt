@@ -12,13 +12,13 @@ import kotlinx.coroutines.ensureActive
 
 data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String, val lastActivityWall: Long = 0L, val interactiveUnlocked: Boolean = false)
 object PhoneActivity {
-    fun allowed(context: Context): Boolean {
+    fun allowed(context: Context): Boolean = try {
         val ops = context.getSystemService(AppOpsManager::class.java)
         val mode = if (Build.VERSION.SDK_INT >= 29)
             ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         else ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
+        mode == AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) { false }
     // Usage access exposes coarse event timestamps, not typed text, touches or scroll contents.
     // Read only a short window immediately before an email. Never persist app identities.
     suspend fun observe(context:Context,guard:()->Boolean={true}):PhoneObservation {
@@ -31,7 +31,7 @@ object PhoneActivity {
             val usage=context.getSystemService(UsageStatsManager::class.java)
             val power=context.getSystemService(PowerManager::class.java)
             val lock=context.getSystemService(KeyguardManager::class.java)
-            while(guard()) {
+            while(guard() && allowed(context)) {
                 kotlinx.coroutines.currentCoroutineContext().let { it.ensureActive() }
                 val now=System.currentTimeMillis()
                 unlocked=power.isInteractive&&!lock.isDeviceLocked
@@ -47,7 +47,7 @@ object PhoneActivity {
                 val elapsed=android.os.SystemClock.elapsedRealtime()-monotonic
                 if(elapsed>=PhoneObservationRules.WINDOW_MS) {
                     val clockValid=kotlin.math.abs((now-start)-elapsed)<=2000L
-                    return PhoneObservation(start,now,latest,unlocked,clockValid&&guard())
+                    return PhoneObservation(start,now,latest,unlocked,clockValid&&guard()&&allowed(context))
                 }
                 kotlinx.coroutines.delay(minOf(PhoneObservationRules.SAMPLE_MS,PhoneObservationRules.WINDOW_MS-elapsed))
             }
