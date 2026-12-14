@@ -139,17 +139,23 @@ class MainActivity : AppCompatActivity() {
         val cfg = MailPrefs.load(this)
         etSenderEmail.setText(cfg.senderEmail)
         etAppPassword.setText(cfg.appPassword)
+        // Prevent autofill services from mistaking unrelated settings for identity fields.
+        for (view in listOf(etSenderEmail,etRecipient,etSmtpHost,etSmtpPort,etDevice,etIntervalHours,etFallbackBpm)) view.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         etRecipient.setText(cfg.recipientEmail)
         etSmtpHost.setText(cfg.smtpHost)
         etSmtpPort.setText(cfg.smtpPort.toString())
         cbUseSsl.isChecked = cfg.useSsl
         etDevice.setText(cfg.deviceLabel)
         etIntervalHours.setText(PulseSchedule.timesText(this))
+        etIntervalHours.setOnClickListener { showScheduleEditor() }
+        findViewById<Button>(R.id.btnEditTimes).setOnClickListener { showScheduleEditor() }
+        findViewById<Button>(R.id.btnPermissions).setOnClickListener { showPermissions() }
         cbSleepAlerts = findViewById(R.id.cbSleepAlerts)
         etSleepThreshold = findViewById(R.id.etSleepThreshold)
         cbSleepAlerts.isChecked = SleepAlerts.enabled(this)
         etSleepThreshold.setText(SleepAlerts.threshold(this).toString())
-        etFallbackBpm.setText(cfg.fallbackBpm.toString())
+        etFallbackBpm.setText("0")
+        etSleepThreshold.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         findViewById<Button>(R.id.btnExportBackup).setOnClickListener {
             if (backupJsonFromForm() == null) return@setOnClickListener
             // Export visible settings without changing the active schedule or destination.
@@ -157,19 +163,6 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnImportBackup).setOnClickListener {
             importBackup.launch(arrayOf("application/octet-stream","application/*"))
-        }
-        findViewById<Button>(R.id.btnGrantHealth).setOnClickListener { requestHealthConnectAccess() }
-        findViewById<Button>(R.id.btnPhoneActivity).setOnClickListener {
-            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-            catch (_: Exception) { Toast.makeText(this, "Usage access settings unavailable.", Toast.LENGTH_SHORT).show() }
-        }
-        findViewById<Button>(R.id.btnSleepClassifier).setOnClickListener {
-            if (SleepSignal.allowed(this)) enableSleepClassifier()
-            else requestMotionPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
-        }
-        findViewById<Button>(R.id.btnDisableSleepClassifier).setOnClickListener {
-            SleepSignal.disable(this)
-            refreshStatus()
         }
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
             val times = PulseSchedule.parseTimes(etIntervalHours.text.toString())
@@ -208,6 +201,96 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::tvStatus.isInitialized) refreshStatus()
+    }
+    private fun showScheduleEditor() {
+        val original = PulseSchedule.parseTimes(etIntervalHours.text.toString()) ?: PulseSchedule.parseTimes(PulseSchedule.DEFAULT_TIMES)!!
+        val draft = original.toMutableList()
+        val panel = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,8,24,8) }
+        val list = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list); layoutParams=LinearLayout.LayoutParams(-1,0,1f) }
+        panel.addView(scroll)
+        lateinit var redraw: ()->Unit
+        fun choose(existing: java.time.LocalTime?) {
+            val initial = existing ?: java.time.LocalTime.now().withSecond(0).withNano(0)
+            android.app.TimePickerDialog(this,{ _,hour,minute ->
+                val chosen = java.time.LocalTime.of(hour,minute)
+                if (chosen in draft && chosen != existing) {
+                    Toast.makeText(this,"This time is already in the list.",Toast.LENGTH_SHORT).show()
+                } else if (existing != null || draft.size < 24) {
+                    if (existing != null) draft.remove(existing)
+                    if (chosen !in draft) draft.add(chosen)
+                    redraw()
+                }
+            },initial.hour,initial.minute,true).show()
+        }
+        redraw = {
+            list.removeAllViews()
+            for (time in draft.sorted()) {
+                val line = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                val edit = Button(this).apply { text=time.toString(); layoutParams=LinearLayout.LayoutParams(0,-2,1f); setOnClickListener { choose(time) } }
+                val remove = Button(this).apply { text="−"; contentDescription="Remove $time"; setOnClickListener { draft.remove(time); redraw() } }
+                line.addView(edit); line.addView(remove); list.addView(line)
+            }
+        }
+        panel.addView(Button(this).apply { text="+ Add time"; setOnClickListener {
+            if (draft.size >= 24) Toast.makeText(this@MainActivity,"Maximum 24 times.",Toast.LENGTH_SHORT).show() else choose(null)
+        } })
+        panel.addView(Button(this).apply { text="Restore six default times"; setOnClickListener {
+            draft.clear(); draft.addAll(PulseSchedule.parseTimes(PulseSchedule.DEFAULT_TIMES)!!); redraw()
+        } })
+        redraw()
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Daily transmission times (24-hour)")
+            .setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (draft.isEmpty()) { Toast.makeText(this,"Add at least one time.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                etIntervalHours.setText(draft.sorted().joinToString(", "))
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+        // Give the scrollable list a bounded height without relying on dialog measurement weights.
+        scroll.layoutParams=LinearLayout.LayoutParams(-1,(220*resources.displayMetrics.density).toInt())
+    }
+    private fun showPermissions() {
+        val panel = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,8,24,8) }
+        val status = TextView(this).apply { text="Checking permissions…" }
+        panel.addView(status)
+        fun add(label: String, action: ()->Unit) {
+            panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
+        }
+        add("Health Connect: heart rate, oxygen, sleep, steps and background") { requestHealthConnectAccess() }
+        add("Phone activity / usage access") {
+            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this,"Usage access settings unavailable.",Toast.LENGTH_SHORT).show() }
+        }
+        add("Enable Android sleep classifier / motion") {
+            if (SleepSignal.allowed(this)) enableSleepClassifier() else requestMotionPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+        add("Disable Android sleep classifier") { SleepSignal.disable(this); SleepAlerts.reset(this); refreshStatus() }
+        add("Android app settings / battery") {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$packageName")))
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Permissions & device settings")
+            .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("Done",null).create()
+        dialog.show()
+        lifecycleScope.launch {
+            val lines = mutableListOf<String>()
+            try {
+                if (HealthConnectClient.getSdkStatus(this@MainActivity)==HealthConnectClient.SDK_AVAILABLE) {
+                    val client = HealthConnectClient.getOrCreate(this@MainActivity)
+                    val granted = client.permissionController.getGrantedPermissions()
+                    for ((label,key) in listOf("Heart rate" to HealthSummaryReader.HEART,"SpO₂" to HealthSummaryReader.OXYGEN,"Sleep" to HealthSummaryReader.SLEEP,"Steps" to HealthSummaryReader.STEPS,"Background health" to HealthSummaryReader.BACKGROUND))
+                        lines.add("$label: ${if(key in granted) "Granted" else "Not granted"}")
+                } else lines.add("Health Connect unavailable")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { lines.add("Health permission status unavailable") }
+            lines.add("Usage access: ${if(PhoneActivity.allowed(this@MainActivity)) "Granted" else "Not granted"}")
+            lines.add("Motion permission: ${if(SleepSignal.allowed(this@MainActivity)) "Granted" else "Not granted"}")
+            lines.add(SleepSignal.read(this@MainActivity).note)
+            lines.add("No typing content, microphone, location or app names collected by Pulse.")
+            lines.add("Reopen this panel to refresh permissions after changing them.")
+            status.text=lines.joinToString("\n")
+        }
     }
     private fun validFormPort(): Int? {
         val port = etSmtpPort.text.toString().trim().toIntOrNull()
@@ -262,7 +345,7 @@ class MainActivity : AppCompatActivity() {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
-            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${summary.diagnostic}\n${SleepAlerts.status(this@MainActivity)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
+            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"
         }
     }
 }

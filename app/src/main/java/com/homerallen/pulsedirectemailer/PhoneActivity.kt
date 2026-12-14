@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 
-data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String, val lastActivityWall: Long = 0L)
+data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String, val lastActivityWall: Long = 0L, val interactiveUnlocked: Boolean = false)
 object PhoneActivity {
     fun allowed(context: Context): Boolean {
         val ops = context.getSystemService(AppOpsManager::class.java)
@@ -28,23 +28,27 @@ object PhoneActivity {
             var lastUnlock = 0L
             var lastScreenOff = 0L
             var lastScreenOn = 0L
+            var lastForeground = 0L
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 when (event.eventType) {
                     UsageEvents.Event.KEYGUARD_HIDDEN -> lastUnlock = maxOf(lastUnlock, event.timeStamp)
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE -> lastScreenOff = maxOf(lastScreenOff, event.timeStamp)
                     UsageEvents.Event.SCREEN_INTERACTIVE -> lastScreenOn = maxOf(lastScreenOn, event.timeStamp)
+                    UsageEvents.Event.ACTIVITY_RESUMED -> lastForeground = maxOf(lastForeground,event.timeStamp)
                 }
             }
             val interactive = context.getSystemService(PowerManager::class.java).isInteractive
             val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
-            val recent = interactive && !locked && lastUnlock > 0 && now - lastUnlock <= 10L * 60000L
+            val lastActivity = maxOf(lastUnlock,lastScreenOn,lastForeground)
+            val recent = interactive && !locked && lastActivity > 0 && now-lastActivity in 0L..10L*60000L
             val inactive = !interactive && locked && lastScreenOff > lastScreenOn && now - lastScreenOff >= 90L * 60000L
             PhoneActivitySignal(recent, inactive, when {
-                recent -> "Recent unlocked phone interaction detected (proxy, not a physiological measurement)."
+                recent -> "Recent unlocked screen or foreground activity (proxy, not proof of typing or user presence)."
+                interactive && !locked -> "Screen is interactive and unlocked; no recent interaction event established."
                 inactive -> "Phone inactive and locked for at least 90 minutes."
                 else -> "Phone activity does not establish current sleep/wake state."
-            }, maxOf(lastUnlock,lastScreenOn))
+            }, lastActivity, interactive && !locked)
         } catch (ex: Exception) {
             PhoneActivitySignal(false, false, "Phone activity unavailable: ${ex.javaClass.simpleName}.")
         }

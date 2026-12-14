@@ -36,7 +36,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             val sampleNote = if (summary.avgBpm != null) " (${summary.sampleCount} readings)" else ""
             val duration = sleepDurationMs?.let { SleepEpisode.durationText(it) }
             val subject = "$pulse, SpO₂ $oxygen, $state" + (duration?.let { " | Sleep alert: $it so far (est.)" } ?: "")
-            val body = "Pulse (preceding 60 min average): $pulse$sampleNote. SpO₂ (preceding 60 min average): $oxygen (${summary.spo2Count} readings). Sleep/wake: $state. Sent at $nowStr. Percent is a heuristic score, not a calibrated probability.\n\nData quality and state evidence:\n${summary.diagnostic}" + (duration?.let { "\n\nSleep alert: $it elapsed between consecutive qualifying observations. This is not confirmed continuous sleep or actual sleep onset." } ?: "")
+            val body = "Pulse Direct Emailer • Development build ${BuildInfo.VERSION}\n\nPulse (preceding 60 min average): $pulse$sampleNote. SpO₂ (preceding 60 min average): $oxygen (${summary.spo2Count} readings). Sleep/wake: $state. Sent at $nowStr. Percent is a heuristic score, not a calibrated probability.\n\nData quality and state evidence:\n${summary.diagnostic}" + (duration?.let { "\n\nSleep alert: $it elapsed between consecutive qualifying observations. This is not confirmed continuous sleep or actual sleep onset." } ?: "")
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false

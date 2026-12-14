@@ -68,8 +68,8 @@ object SleepSignal {
         val consecutive = previous > 0 && t - previous in 1L..20L*60000L
         return SleepSignalReading(consecutive && score >= 85 && prior >= 85,
             consecutive && score in 0..20 && prior in 0..20,
-            "Android sleep classifier: $score/100, age ${(now-t)/60000} min; previous score $prior. Classifier score is not a validated personal probability. Motion indicator: ${p.getInt("motion", -1)}.",
-            motion = now-t <= 10L*60000L && p.getInt("motion", -1) > 0)
+            "Android sleep classifier: $score/100, age ${(now-t)/60000} min; previous score ${if (prior < 0) "not yet available" else prior.toString()}. Classifier score is not a validated personal probability. Motion indicator: ${p.getInt("motion", -1)}.",
+            motion = p.getInt("motion", -1) > 0)
     }
 }
 class SleepSignalReceiver : BroadcastReceiver() {

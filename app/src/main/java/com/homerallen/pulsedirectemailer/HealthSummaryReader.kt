@@ -36,18 +36,22 @@ object HealthSummaryReader {
 
     suspend fun getHourlySummary(context: Context, manualInteraction: Boolean = false): PulseSummary {
         val status = HealthConnectClient.getSdkStatus(context)
-        if (status != HealthConnectClient.SDK_AVAILABLE) return unavailable("Health Connect unavailable (status $status).", manualInteraction)
+        if (status != HealthConnectClient.SDK_AVAILABLE) return unavailable(context,"Health Connect unavailable (status $status).", manualInteraction)
         val client: HealthConnectClient
         val granted: Set<String>
         try {
             client = HealthConnectClient.getOrCreate(context)
             granted = client.permissionController.getGrantedPermissions()
         } catch (ex: CancellationException) { throw ex }
-          catch (ex: Exception) { return unavailable("Health Connect initialization failed: ${ex.javaClass.simpleName}.", manualInteraction) }
+          catch (ex: Exception) { return unavailable(context,"Health Connect initialization failed: ${ex.javaClass.simpleName}.", manualInteraction) }
 
         val now = Instant.now()
         val start = now.minus(1, ChronoUnit.HOURS)
         val notes = mutableListOf<String>()
+        val localZone = java.time.ZoneId.systemDefault()
+        val hrOrigins = mutableSetOf<String>()
+        val oxygenOrigins = mutableSetOf<String>()
+        notes.add("Measurement window: ${start.atZone(localZone)} to ${now.atZone(localZone)}.")
         var avg: Int? = null
         var count = 0
         var latest: Instant? = null
@@ -70,7 +74,10 @@ object HealthSummaryReader {
                         for (sample in record.samples) {
                             if (sample.beatsPerMinute in 1L..300L && sample.time.isBefore(start) && sample.time.isAfter(now.minus(24, ChronoUnit.HOURS))) baseline.add(sample.beatsPerMinute)
                             if (!sample.time.isBefore(start) && !sample.time.isAfter(now)) {
-                                if (sample.beatsPerMinute in 1L..300L) hourly.getOrPut(sample.time) { mutableListOf() }.add(sample.beatsPerMinute)
+                                if (sample.beatsPerMinute in 1L..300L) {
+                                    hourly.getOrPut(sample.time) { mutableListOf() }.add(sample.beatsPerMinute)
+                                    hrOrigins.add(record.metadata.dataOrigin.packageName)
+                                }
                             }
                         }
                     }
@@ -80,7 +87,10 @@ object HealthSummaryReader {
                 if (count > 0) {
                     avg = hourly.values.map { it.average() }.average().roundToInt()
                     latest = hourly.lastKey()
-                    notes.add("Heart rate: $count distinct sample times in last 60 min; latest $latest. Sample-weighted mean, not continuous monitoring.")
+                    val age = java.time.Duration.between(latest,now).toMinutes()
+                    val span = java.time.Duration.between(hourly.firstKey(),hourly.lastKey()).toMinutes()
+                    notes.add("Heart rate: $count distinct sample times in last 60 min; latest ${latest!!.atZone(localZone)}, $age min old; sample span $span min. Sample-weighted mean, not continuous monitoring. Data origins: ${hrOrigins.sorted().joinToString()}.")
+                    if (age >= 10) notes.add("Pulse too old for current-state corroboration.")
                 } else notes.add("No heart-rate samples synced in the preceding 60 min.")
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) {
@@ -148,6 +158,7 @@ object HealthSummaryReader {
                         if (!record.time.isBefore(start) && !record.time.isAfter(now) &&
                             percent.isFinite() && percent > 0.0 && percent <= 100.0) {
                             oxygen.getOrPut(record.time) { mutableListOf() }.add(percent)
+                            oxygenOrigins.add(record.metadata.dataOrigin.packageName)
                         }
                     }
                     token = response.pageToken
@@ -155,7 +166,7 @@ object HealthSummaryReader {
                 spo2Count = oxygen.size
                 if (spo2Count > 0) {
                     avgSpo2 = oxygen.values.map { it.average() }.average()
-                    notes.add("SpO2: $spo2Count distinct readings in preceding hour; last ${oxygen.lastKey()}. Sample mean, not continuous oxygen monitoring.")
+                    notes.add("SpO2: $spo2Count distinct readings in preceding hour; last ${oxygen.lastKey().atZone(localZone)}, ${java.time.Duration.between(oxygen.lastKey(),now).toMinutes()} min old. Sample mean, not continuous oxygen monitoring. Data origins: ${oxygenOrigins.sorted().joinToString()}.")
                 } else notes.add("SpO2 unavailable: no synced oxygen readings in preceding hour.")
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) { notes.add("SpO2 query failed: ${ex.javaClass.simpleName}.") }
@@ -194,7 +205,8 @@ object HealthSummaryReader {
             manual = manualInteraction, reportedStage = state, recentUnlock = activity.recentUnlock,
             inactivePhone = activity.inactiveFor90Minutes, recentSteps = recentSteps,
             sleepClassifierHigh = classifier.high, sleepClassifierLow = classifier.low,
-            lowerRecentPulse = lowerPulse, phoneMotion = classifier.motion)
+            lowerRecentPulse = lowerPulse, phoneMotion = classifier.motion, interactiveUnlocked = activity.interactiveUnlocked)
+        notes.add("Pulse corroboration: fresh=$fresh, span reaches beyond 40 min=$covered, count=$count, reference median=${reference ?: "N/A"}, reduced pulse=$lowerPulse. Oxygen not a state classifier input.")
         state = StateFusion.evaluate(evidence)
         val likelihood = StateFusion.likelihood(evidence)
         notes.add("State inference: ${likelihood.label()}. Reason: ${likelihood.reason}. Percent is a coarse uncalibrated heuristic, not a clinical probability. SpO2 is not used to infer sleep.")
@@ -207,6 +219,11 @@ object HealthSummaryReader {
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
             if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood)
     }
-    private fun unavailable(reason: String, manual: Boolean) =
-        PulseSummary(null, 0, if (manual) "awake — detected" else "unknown", "Health Connect", "none", "unavailable", reason, likelihood = StateFusion.likelihood(StateEvidence(manual = manual)))
+    private fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
+        val phone = PhoneActivity.read(context)
+        val classifier = SleepSignal.read(context)
+        val e = StateEvidence(manual=manual,recentUnlock=phone.recentUnlock,inactivePhone=phone.inactiveFor90Minutes,sleepClassifierHigh=classifier.high,sleepClassifierLow=classifier.low,phoneMotion=classifier.motion,interactiveUnlocked=phone.interactiveUnlocked)
+        val likelihood = StateFusion.likelihood(e)
+        return PulseSummary(null,0,StateFusion.evaluate(e),"Health Connect","none","unavailable",listOf(reason,phone.note,classifier.note,"State inference: ${likelihood.label()}; ${likelihood.reason}. Health signals unavailable.").joinToString("\n"),likelihood=likelihood)
+    }
 }

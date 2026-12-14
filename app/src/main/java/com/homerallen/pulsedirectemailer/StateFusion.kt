@@ -10,7 +10,8 @@ data class StateEvidence(
     val sleepClassifierHigh: Boolean = false,
     val sleepClassifierLow: Boolean = false,
     val lowerRecentPulse: Boolean = false,
-    val phoneMotion: Boolean = false
+    val phoneMotion: Boolean = false,
+    val interactiveUnlocked: Boolean = false
 )
 data class Likelihood(val awakePercent: Int?, val reason: String) {
     fun label(): String {
@@ -26,7 +27,7 @@ object StateFusion {
         val wa = e.reportedStage.startsWith("awake")
         val ws = e.reportedStage.startsWith("asleep")
         val active = e.recentUnlock || e.recentSteps
-        if ((ws && (active || e.sleepClassifierLow || e.phoneMotion)) ||
+        if ((ws && (active || e.sleepClassifierLow || e.phoneMotion || e.interactiveUnlocked)) ||
             (wa && e.sleepClassifierHigh && !active) ||
             (active && e.sleepClassifierHigh))
             return Likelihood(null, "Conflicting evidence")
@@ -34,7 +35,7 @@ object StateFusion {
         if (ws) return Likelihood(if (e.sleepClassifierHigh && e.inactivePhone) 5 else 10, "Wearable-reported sleep stage")
         if (e.recentUnlock) return Likelihood(if (e.recentSteps || e.sleepClassifierLow) 95 else 90, "Recent phone unlock")
         if (e.recentSteps) return Likelihood(if (e.sleepClassifierLow) 85 else 75, "Recent walking")
-        if (e.phoneMotion && e.sleepClassifierHigh) return Likelihood(null, "Movement conflicts with sleep classifier")
+        if ((e.phoneMotion || e.interactiveUnlocked) && e.sleepClassifierHigh) return Likelihood(null, "Phone activity conflicts with sleep classifier")
         if (e.sleepClassifierHigh && e.inactivePhone && e.lowerRecentPulse)
             return Likelihood(15, "Consistent classifier, prolonged phone inactivity and reduced pulse")
         if (e.sleepClassifierHigh && e.inactivePhone)
@@ -42,6 +43,7 @@ object StateFusion {
         if (e.sleepClassifierLow && e.phoneMotion) return Likelihood(80, "Classifier and phone motion (related signals)")
         if (e.sleepClassifierLow && !e.inactivePhone) return Likelihood(65, "Classifier suggests wakefulness")
         if (e.phoneMotion) return Likelihood(60, "Phone movement only; not necessarily personal activity")
+        if (e.interactiveUnlocked) return Likelihood(60, "Interactive unlocked screen; user presence uncertain")
         return Likelihood(null, "Insufficient evidence")
     }
     fun evaluate(e: StateEvidence): String {
@@ -50,16 +52,16 @@ object StateFusion {
         val active = e.recentUnlock || e.recentSteps
         val stageAwake = e.reportedStage.startsWith("awake")
         val stageAsleep = e.reportedStage.startsWith("asleep")
-        if (stageAsleep && (active || e.sleepClassifierLow || e.phoneMotion)) return "unknown — conflicting signals"
+        if (stageAsleep && (active || e.sleepClassifierLow || e.phoneMotion || e.interactiveUnlocked)) return "unknown — conflicting signals"
         if (stageAwake && e.sleepClassifierHigh && !active) return "unknown — conflicting signals"
         if (stageAsleep) return "asleep — wearable reported"
         if (stageAwake) return "awake — wearable reported"
-        if ((active || e.phoneMotion) && e.sleepClassifierHigh) return "unknown — conflicting signals"
+        if ((active || e.phoneMotion || e.interactiveUnlocked) && e.sleepClassifierHigh) return "unknown — conflicting signals"
         if (e.recentUnlock) return "awake — detected"
         if (e.recentSteps) return "awake — estimated"
         if (e.sleepClassifierHigh && e.inactivePhone && e.lowerRecentPulse) return "asleep — estimated"
         if (e.sleepClassifierHigh && e.inactivePhone) return "asleep — estimated"
-        if (e.sleepClassifierLow && !e.inactivePhone || e.phoneMotion) return "awake — estimated"
+        if (e.sleepClassifierLow && !e.inactivePhone || e.phoneMotion || e.interactiveUnlocked) return "awake — estimated"
         return "unknown"
     }
 }

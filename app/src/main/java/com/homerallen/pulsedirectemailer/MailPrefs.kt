@@ -46,7 +46,7 @@ object MailPrefs {
             smtpHost = sp.getString("smtp_host", "smtp.gmail.com") ?: "smtp.gmail.com",
             smtpPort = sp.getInt("smtp_port", 465),
             useSsl = sp.getBoolean("use_ssl", true),
-            deviceLabel = sp.getString("device_label", "Garmin Watch") ?: "Garmin Watch",
+            deviceLabel = sp.getString("device_label", "Health Connect")?.takeUnless { it.isBlank() || it == "Garmin Watch" } ?: "Health Connect",
             intervalHours = 4,
             fallbackBpm = sp.getInt("fallback_bpm", 0),
             lastSentSignature = sp.getString("last_sent_sig", "") ?: ""
@@ -64,7 +64,7 @@ object MailPrefs {
             .putString("smtp_host", smtpHost.trim().ifEmpty { "smtp.gmail.com" })
             .putInt("smtp_port", if (smtpPort in 1..65535) smtpPort else 465)
             .putBoolean("use_ssl", useSsl)
-            .putString("device_label", deviceLabel.trim().ifEmpty { "Garmin Watch" })
+            .putString("device_label", deviceLabel.trim().ifEmpty { "Health Connect" })
             .putInt("interval_hours", intervalHours.coerceIn(1, 24))
             .putInt("fallback_bpm", fallbackBpm.coerceAtLeast(0))
             .commit()
