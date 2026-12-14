@@ -26,9 +26,9 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
         suspend fun sendReport(context: Context, summary: PulseSummary, sleepDurationMs: Long? = null, kind: String = if(sleepDurationMs!=null) "Sleep alert" else "Manual", scheduledSlot: Long? = null, guard: () -> Boolean = { true }): Boolean {
             if (!guard()) return false
             val cfg = MailPrefs.load(context)
-            if (!MailPrefs.validConnection(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,cfg.smtpHost,cfg.smtpPort)) {
+            if (!MailPrefs.validConnection(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,cfg.smtpHost,cfg.smtpPort) || RecipientRules.parseBcc(cfg.bccEmail)==null) {
                 Operations.recordSend(context,kind,"Invalid credentials",false)
-                MailPrefs.setLastStatus(context, "Skipped: Fill in Sender Email, App Password, and Recipient Email.")
+                MailPrefs.setLastStatus(context, "Skipped: Check sender, app password, recipient and optional BCC.")
                 return false
             }
             val now=java.time.Instant.now()
@@ -42,7 +42,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false
-                    SmtpMailer.sendEmail(cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body)
+                    SmtpMailer.sendEmail(cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body, cfg.bccEmail)
                     true
                 }.also { if (!it) return false }
                 Operations.recordSend(context,kind,"SMTP accepted",true)

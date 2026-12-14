@@ -12,6 +12,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etSenderEmail: EditText
     private lateinit var etAppPassword: EditText
     private lateinit var etRecipient: EditText
+    private lateinit var etBcc: EditText
     private lateinit var etDevice: EditText
     private lateinit var etIntervalHours: EditText
     private lateinit var cbSleepAlerts: CheckBox
@@ -93,6 +94,7 @@ class MainActivity : AppCompatActivity() {
                 val sender = data.getString("sender")
                 val password = data.getString("password")
                 val recipient = data.getString("recipient")
+                val bcc = requireNotNull(RecipientRules.normalizedBcc(data.optString("bcc","")))
                 val host = MailPrefs.SMTP_HOST
                 val ssl = MailPrefs.SMTP_SSL
                 val device = data.getString("device")
@@ -100,9 +102,9 @@ class MainActivity : AppCompatActivity() {
                 // Stop old deliveries before replacing destination credentials.
                 PulseSchedule.disable(this@MainActivity)
                 SleepAlerts.configure(this@MainActivity,false,threshold)
-                MailPrefs.save(this@MainActivity,sender,password,recipient,host,port,ssl,device,4,0)
+                MailPrefs.save(this@MainActivity,sender,password,recipient,host,port,ssl,device,4,0,bcc)
                 PulseSchedule.setTimes(this@MainActivity,times)
-                etSenderEmail.setText(sender); etAppPassword.setText(password); etRecipient.setText(recipient)
+                etSenderEmail.setText(sender); etAppPassword.setText(password); etRecipient.setText(recipient); etBcc.setText(bcc)
                 etDevice.setText(device); etIntervalHours.setText(PulseSchedule.timesText(this@MainActivity))
                 etSleepThreshold.setText(threshold.toString()); cbSleepAlerts.isChecked=false
                 Toast.makeText(this@MainActivity,"Settings restored. Review and enable your schedule.",Toast.LENGTH_LONG).show()
@@ -137,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         etSenderEmail = findViewById(R.id.etSenderEmail)
         etAppPassword = findViewById(R.id.etAppPassword)
         etRecipient = findViewById(R.id.etRecipient)
+        etBcc = findViewById(R.id.etBcc)
         etDevice = findViewById(R.id.etDevice)
         etIntervalHours = findViewById(R.id.etIntervalHours)
         etFallbackBpm = findViewById(R.id.etFallbackBpm)
@@ -150,8 +153,9 @@ class MainActivity : AppCompatActivity() {
         etSenderEmail.setText(cfg.senderEmail)
         etAppPassword.setText(cfg.appPassword)
         // Prevent autofill services from mistaking unrelated settings for identity fields.
-        for (view in listOf(etSenderEmail,etRecipient,etDevice,etIntervalHours,etFallbackBpm)) view.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        for (view in listOf(etSenderEmail,etRecipient,etBcc,etDevice,etIntervalHours,etFallbackBpm)) view.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         etRecipient.setText(cfg.recipientEmail)
+        etBcc.setText(cfg.bccEmail)
         etDevice.setText(cfg.deviceLabel)
         etIntervalHours.setText(PulseSchedule.timesText(this))
         etIntervalHours.setOnClickListener { showScheduleEditor() }
@@ -191,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             if(ManualGarminBriefing.active(this)) { Toast.makeText(this,"Manual briefing already pending.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             val port = validFormPort() ?: return@setOnClickListener
             val active = MailPrefs.load(this)
-            val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.appPassword != etAppPassword.text.toString().replace(" ","").trim()
+            val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.bccEmail != RecipientRules.normalizedBcc(etBcc.text.toString()) || active.appPassword != etAppPassword.text.toString().replace(" ","").trim()
             if (changed) {
                 PulseSchedule.disable(this)
                 SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
@@ -327,6 +331,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this,"Check Gmail sender, recipient and 16-character app password.",Toast.LENGTH_LONG).show()
             return null
         }
+        if(RecipientRules.parseBcc(etBcc.text.toString())==null){etBcc.error="Enter up to 10 comma-separated email addresses";return null}
         return port
     }
     private fun backupJsonFromForm(): String? {
@@ -334,7 +339,7 @@ class MainActivity : AppCompatActivity() {
         val times = PulseSchedule.parseTimes(etIntervalHours.text.toString()) ?: run { etIntervalHours.error="Enter valid daily times"; return null }
         val threshold = etSleepThreshold.text.toString().toIntOrNull()?.takeIf { it in 80..95 } ?: run { etSleepThreshold.error="Enter 80–95"; return null }
         return org.json.JSONObject().apply {
-            put("sender",etSenderEmail.text.toString().trim()); put("password",etAppPassword.text.toString().replace(" ","").trim()); put("recipient",etRecipient.text.toString().trim())
+            put("sender",etSenderEmail.text.toString().trim()); put("password",etAppPassword.text.toString().replace(" ","").trim()); put("recipient",etRecipient.text.toString().trim()); put("bcc",RecipientRules.normalizedBcc(etBcc.text.toString()))
             put("host",MailPrefs.SMTP_HOST); put("port",port); put("ssl",MailPrefs.SMTP_SSL); put("device",etDevice.text.toString().trim())
             put("times",times.joinToString(", ")); put("threshold",threshold)
         }.toString()
@@ -346,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         return try {
             MailPrefs.save(this, etSenderEmail.text.toString(), etAppPassword.text.toString(),
                 etRecipient.text.toString(), MailPrefs.SMTP_HOST, port, MailPrefs.SMTP_SSL,
-                etDevice.text.toString(), hours, bpm)
+                etDevice.text.toString(), hours, bpm, etBcc.text.toString())
             true
         } catch (_: Exception) {
             Toast.makeText(this,"Secure credential storage unavailable; settings not saved.",Toast.LENGTH_LONG).show()

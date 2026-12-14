@@ -1,6 +1,11 @@
 name: Build Direct-SMTP Pulse APK
 on:
   workflow_dispatch:
+    inputs:
+      require_persistent_signing:
+        description: 'Require permanent signing key for update-compatible builds'
+        type: boolean
+        default: true
   push:
     branches: [main]
 permissions:
@@ -28,7 +33,9 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Restore private persistent signing key when configured
+        id: signing
         env:
+          REQUIRE_PERSISTENT: ${{ inputs.require_persistent_signing }}
           PULSE_DEBUG_KEYSTORE_B64: ${{ secrets.PULSE_DEBUG_KEYSTORE_B64 }}
         shell: bash
         run: |
@@ -37,8 +44,14 @@ jobs:
             mkdir -p "$HOME/.android"
             printf '%s' "$PULSE_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
             keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+            echo "mode=persistent" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Persistent signing key not configured; APK updates may require uninstall."
+            if [[ "$REQUIRE_PERSISTENT" == "true" ]]; then
+              echo "::error::Permanent signing secret missing. See SIGNING.md."
+              exit 1
+            fi
+            echo "mode=temporary" >> "$GITHUB_OUTPUT"
+            echo "::warning::Temporary signing key; APK is a test build, not upgrade-compatible."
           fi
       - name: Build debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug --stacktrace
@@ -52,10 +65,11 @@ jobs:
       - name: Verify signed APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.21.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.21.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.22.apk
+          echo "Signing mode: ${{ steps.signing.outputs.mode }}" > dist/SIGNING.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.22.apk | tee -a dist/SIGNING.txt
           cd dist
-          sha256sum Pulse-Direct-Emailer-1.21.apk > SHA256SUMS.txt
+          sha256sum Pulse-Direct-Emailer-1.22.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: PulseDirectEmailer-debug-apk

@@ -10,7 +10,8 @@ import javax.mail.internet.MimeMessage
 
 object SmtpMailer {
     fun sendEmail(username: String,
-        appPassword: String, toAddress: String, subject: String, bodyText: String) {
+        appPassword: String, toAddress: String, subject: String, bodyText: String, bccEmail: String = "") {
+        val envelope=RecipientRules.envelope(toAddress,bccEmail)
         val cleanPassword = appPassword.replace(" ", "").trim()
         val props = Properties().apply {
             put("mail.smtp.host", MailPrefs.SMTP_HOST)
@@ -31,6 +32,7 @@ object SmtpMailer {
             setSubject(subject, "UTF-8")
             setText(bodyText, "UTF-8")
         }
-        Transport.send(message)
+        // Explicit envelope delivers blind copies without adding any BCC header.
+        Transport.send(message,envelope)
     }
 }

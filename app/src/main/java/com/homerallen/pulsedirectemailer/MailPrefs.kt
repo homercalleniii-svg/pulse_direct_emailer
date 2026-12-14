@@ -12,7 +12,8 @@ data class MailConfig(
     val deviceLabel: String,
     val intervalHours: Int,
     val fallbackBpm: Int,
-    val lastSentSignature: String
+    val lastSentSignature: String,
+    val bccEmail: String = ""
 )
 
 object MailPrefs {
@@ -51,18 +52,21 @@ object MailPrefs {
             deviceLabel = sp.getString("device_label", "Health Connect")?.takeUnless { it.isBlank() || it == "Garmin Watch" } ?: "Health Connect",
             intervalHours = 4,
             fallbackBpm = sp.getInt("fallback_bpm", 0),
-            lastSentSignature = sp.getString("last_sent_sig", "") ?: ""
+            lastSentSignature = sp.getString("last_sent_sig", "") ?: "",
+            bccEmail = sp.getString("bcc_email","") ?: ""
         )
     }
     @Synchronized fun save(context: Context, senderEmail: String, appPassword: String, recipientEmail: String,
-        smtpHost: String, smtpPort: Int, useSsl: Boolean, deviceLabel: String, intervalHours: Int, fallbackBpm: Int) {
+        smtpHost: String, smtpPort: Int, useSsl: Boolean, deviceLabel: String, intervalHours: Int, fallbackBpm: Int, bccEmail: String = "") {
         require(validConnection(senderEmail,appPassword,recipientEmail,SMTP_HOST,SMTP_PORT))
+        val normalizedBcc=requireNotNull(RecipientRules.normalizedBcc(bccEmail)) { "Invalid BCC" }
         val sealed = CredentialVault.seal(appPassword.replace(" ", "").trim())
         val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString("sender_email", senderEmail.trim())
             .putString("app_password_enc", sealed)
             .remove("app_password")
             .putString("recipient_email", recipientEmail.trim())
+            .putString("bcc_email", normalizedBcc)
             .remove("smtp_host").remove("smtp_port").remove("use_ssl")
             .putString("device_label", deviceLabel.trim().ifEmpty { "Health Connect" })
             .putInt("interval_hours", intervalHours.coerceIn(1, 24))
