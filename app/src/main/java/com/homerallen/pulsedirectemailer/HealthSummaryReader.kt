@@ -223,7 +223,7 @@ object HealthSummaryReader {
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
             if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage)
     }
-    private fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
+    internal fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
         val phone = PhoneActivity.read(context)
         val classifier = SleepSignal.read(context)
         val e = StateEvidence(manual=manual,recentUnlock=phone.recentUnlock,inactivePhone=phone.inactiveFor90Minutes,sleepClassifierHigh=classifier.high,sleepClassifierLow=classifier.low,phoneMotion=classifier.motion,interactiveUnlocked=phone.interactiveUnlocked)

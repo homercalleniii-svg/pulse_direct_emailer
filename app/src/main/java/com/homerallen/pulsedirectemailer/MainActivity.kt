@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
             button.isEnabled = false
             lifecycleScope.launch {
                 try {
-                    val summary = HealthSummaryReader.getHourlySummary(this@MainActivity, manualInteraction = true)
+                    val summary = MetricPoller.collect(this@MainActivity, manual=true)
                     PulseEmailWorker.sendReport(this@MainActivity, summary)
                     refreshStatus()
                 } finally { button.isEnabled = true }

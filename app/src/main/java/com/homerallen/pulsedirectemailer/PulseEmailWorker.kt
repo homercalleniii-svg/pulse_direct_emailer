@@ -15,7 +15,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
         val generation = inputData.getLong("generation",-1L)
         if (!PulseSchedule.isCurrent(c,slot,generation)) return Result.success()
         Operations.stamp(c,"scheduled_start")
-        val summary = HealthSummaryReader.getHourlySummary(c)
+        val summary = MetricPoller.collect(c, guard={ PulseSchedule.isCurrent(c,slot,generation) })
         if (!PulseSchedule.isCurrent(c,slot,generation)) return Result.success()
         return if (sendReport(c,summary, kind = "Scheduled", scheduledSlot = slot, guard = { PulseSchedule.isCurrent(c,slot,generation) })) Result.success()
             else if (runAttemptCount < 3 && PulseSchedule.isCurrent(c,slot,generation)) Result.retry() else Result.failure()

@@ -87,7 +87,13 @@ class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,
         if (episode.due && SleepAlerts.enabled(c)) {
             val cfg = MailPrefs.load(c)
             if (cfg.senderEmail.isNotBlank() && cfg.recipientEmail.isNotBlank() && cfg.appPassword.isNotBlank()) {
-                if (PulseEmailWorker.sendReport(c,summary,episode.duration, guard = { SleepAlerts.isCurrent(c,episode) })) SleepAlerts.markSent(c,episode)
+                val refreshed=MetricPoller.collect(c,initial=summary,guard={SleepAlerts.isCurrent(c,episode)})
+                val refreshedAwake=refreshed.likelihood.awakePercent
+                if(refreshedAwake!=null && 100-refreshedAwake>=SleepAlerts.threshold(c) && SleepAlerts.isCurrent(c,episode)) {
+                    if (PulseEmailWorker.sendReport(c,refreshed,episode.duration, guard = { SleepAlerts.isCurrent(c,episode) })) SleepAlerts.markSent(c,episode)
+                } else if(SleepAlerts.enabled(c)) {
+                    SleepAlerts.record(c,false,maxOf(PhoneActivity.read(c).lastActivityWall,SleepSignal.lastInterruption(c)),started)
+                }
             }
         }
         // An unavailable network does not stop observations. Retry alert only on a later qualifying observation.
