@@ -27,7 +27,7 @@ object MailPrefs {
             smtpPort = sp.getInt("smtp_port", 465),
             useSsl = sp.getBoolean("use_ssl", true),
             deviceLabel = sp.getString("device_label", "Garmin Watch") ?: "Garmin Watch",
-            intervalHours = sp.getInt("interval_hours", 1).coerceIn(1, 24),
+            intervalHours = 4,
             fallbackBpm = sp.getInt("fallback_bpm", 0),
             lastSentSignature = sp.getString("last_sent_sig", "") ?: ""
         )

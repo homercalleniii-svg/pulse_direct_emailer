@@ -48,14 +48,14 @@ class MainActivity : AppCompatActivity() {
         etSmtpPort.setText(cfg.smtpPort.toString())
         cbUseSsl.isChecked = cfg.useSsl
         etDevice.setText(cfg.deviceLabel)
-        etIntervalHours.setText(cfg.intervalHours.toString())
+        etIntervalHours.setText("4")
+        etIntervalHours.isEnabled = false
         etFallbackBpm.setText(cfg.fallbackBpm.toString())
         findViewById<Button>(R.id.btnGrantHealth).setOnClickListener { requestHealthConnectAccess() }
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
             saveConfig()
-            val updated = MailPrefs.load(this)
-            PulseEmailWorker.scheduleInterval(this, updated.intervalHours)
-            Toast.makeText(this, "Saved and scheduled every ${updated.intervalHours}h.", Toast.LENGTH_SHORT).show()
+            PulseSchedule.enable(this)
+            Toast.makeText(this, "Saved: daily at 2:01, 6:01 and 10:01 AM/PM.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
@@ -71,14 +71,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnStopSchedule).setOnClickListener {
-            WorkManager.getInstance(this).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
+            PulseSchedule.disable(this)
             Toast.makeText(this, "Scheduled emails stopped.", Toast.LENGTH_SHORT).show()
         }
         refreshStatus()
     }
     private fun saveConfig() {
         val port = etSmtpPort.text.toString().trim().toIntOrNull() ?: 465
-        val hours = (etIntervalHours.text.toString().trim().toIntOrNull() ?: 1).coerceIn(1,24)
+        val hours = 4
         val bpm = etFallbackBpm.text.toString().trim().toIntOrNull() ?: 0
         MailPrefs.save(this, etSenderEmail.text.toString(), etAppPassword.text.toString(),
             etRecipient.text.toString(), etSmtpHost.text.toString(), port, cbUseSsl.isChecked,

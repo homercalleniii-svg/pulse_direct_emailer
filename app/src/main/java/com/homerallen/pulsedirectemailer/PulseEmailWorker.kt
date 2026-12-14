@@ -16,26 +16,19 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             return Result.success()
         }
         val summary = HealthSummaryReader.getHourlySummary(applicationContext)
-        if (summary == null) {
-            MailPrefs.setLastStatus(applicationContext, "Skipped: No pulse reading available.")
-            return Result.success()
-        }
-        val signature = "${summary.avgBpm}|${summary.sleepState}|${summary.latestSampleIso}|${cfg.recipientEmail}"
-        val forceSend = inputData.getBoolean(KEY_FORCE_SEND, false)
-        if (!forceSend && signature == cfg.lastSentSignature) {
-            MailPrefs.setLastStatus(applicationContext, "Skipped duplicate reading (${summary.avgBpm} BPM, ${summary.sleepState}).")
-            return Result.success()
-        }
+        val pulse = if (summary?.readingType == "hourly average") "${summary.avgBpm} BPM" else "Unavailable"
+        val state = summary?.sleepState ?: "unknown"
+        val signature = "$pulse|$state|${summary?.latestSampleIso ?: "none"}|${cfg.recipientEmail}"
         val nowStr = ZonedDateTime.now(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
-        val sampleNote = if (summary.sampleCount > 0) " across ${summary.sampleCount} readings" else ""
-        val subject = "Pulse: ${summary.avgBpm} BPM (${summary.sleepState}; ${summary.readingType})"
-        val body = "Pulse (${summary.readingType}): ${summary.avgBpm} BPM$sampleNote. Sleep state: ${summary.sleepState}. Latest sample: ${summary.latestSampleIso}. Sent at $nowStr via ${summary.source}."
+        val sampleNote = if (summary?.readingType == "hourly average") " (${summary.sampleCount} readings)" else ""
+        val subject = "Pulse Metric | $pulse | ${state.replaceFirstChar { it.uppercase() }}"
+        val body = "Pulse (preceding 60 min average): $pulse$sampleNote. Sleep/wake state: $state. Sent at $nowStr. Unknown means no reliable synced state was available."
         return try {
             withContext(Dispatchers.IO) {
                 SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, subject, body)
             }
             MailPrefs.setLastSentSignature(applicationContext, signature)
-            MailPrefs.setLastStatus(applicationContext, "Emailed ${summary.avgBpm} BPM (${summary.sleepState}) to ${cfg.recipientEmail} at $nowStr")
+            MailPrefs.setLastStatus(applicationContext, "Emailed $pulse ($state) to ${cfg.recipientEmail} at $nowStr")
             Result.success()
         } catch (ex: kotlinx.coroutines.CancellationException) { throw ex }
           catch (ex: Exception) {
