@@ -60,14 +60,14 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
             saveConfig()
-            val req = OneTimeWorkRequestBuilder<PulseEmailWorker>()
-                .setInputData(Data.Builder().putBoolean(PulseEmailWorker.KEY_FORCE_SEND, true).build())
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
-            WorkManager.getInstance(this).enqueue(req)
-            Toast.makeText(this, "Sending pulse email directly via SMTP...", Toast.LENGTH_SHORT).show()
-            WorkManager.getInstance(this).getWorkInfoByIdLiveData(req.id).observe(this) { info ->
-                if (info?.state?.isFinished == true) refreshStatus()
+            val button = findViewById<Button>(R.id.btnSendNow)
+            button.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
+                    PulseEmailWorker.sendReport(this@MainActivity, summary)
+                    refreshStatus()
+                } finally { button.isEnabled = true }
             }
         }
         findViewById<Button>(R.id.btnStopSchedule).setOnClickListener {
@@ -89,18 +89,20 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val client = HealthConnectClient.getOrCreate(this@MainActivity)
                 val granted = client.permissionController.getGrantedPermissions()
-                if (granted.containsAll(HealthSummaryReader.REQUIRED_PERMISSIONS)) {
+                val requested = HealthSummaryReader.REQUIRED_PERMISSIONS.toMutableSet()
+                if (HealthSummaryReader.backgroundSupported(client)) requested.add(HealthSummaryReader.BACKGROUND)
+                if (granted.containsAll(requested)) {
                     Toast.makeText(this@MainActivity, "Health Connect permissions already granted.", Toast.LENGTH_SHORT).show()
                     refreshStatus()
-                } else requestHealthPermissions.launch(HealthSummaryReader.REQUIRED_PERMISSIONS)
+                } else requestHealthPermissions.launch(requested)
             }
         } else Toast.makeText(this, "Health Connect unavailable.", Toast.LENGTH_LONG).show()
     }
     private fun refreshStatus() {
         lifecycleScope.launch {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
-            val summaryText = summary?.let { "${it.avgBpm} BPM | ${it.readingType} | state=${it.sleepState} | ${it.source}" } ?: "None"
-            tvStatus.text = "Current Reading: $summaryText\nLast Job: ${MailPrefs.getLastStatus(this@MainActivity)}"
+            val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
+            tvStatus.text = "Current reading: $pulse | state=${summary.sleepState}\n${summary.diagnostic}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
         }
     }
 }
