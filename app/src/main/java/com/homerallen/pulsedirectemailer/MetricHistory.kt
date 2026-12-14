@@ -34,12 +34,13 @@ object MetricHistory {
             } finally {d.endTransaction()}
         } catch(_:Exception) {android.util.Log.w("PulseHistory","Metric history write failed")}
     }
-    @Synchronized fun hour(c:Context,now:Long):List<MetricPoint> = try {
+    @Synchronized fun history(c:Context,now:Long,lookback:Long=MetricHistoryRules.RETENTION):List<MetricPoint> = try {
         val out=mutableListOf<MetricPoint>()
-        db(c).readableDatabase.query("metrics",arrayOf("metric","ts","value","source"),"ts BETWEEN ? AND ?",arrayOf((now-MetricHistoryRules.HOUR).toString(),now.toString()),null,null,"ts").use{cur->
+        db(c).readableDatabase.query("metrics",arrayOf("metric","ts","value","source"),"ts BETWEEN ? AND ?",arrayOf((now-lookback.coerceIn(1L,MetricHistoryRules.RETENTION)).toString(),now.toString()),null,null,"ts").use{cur->
             while(cur.moveToNext())out.add(MetricPoint(cur.getString(0),cur.getLong(1),cur.getDouble(2),cur.getString(3)))
         };out
     } catch(_:Exception){emptyList()}
+    fun hour(c:Context,now:Long)=history(c,now,MetricHistoryRules.HOUR)
     @Synchronized fun logSummary(c:Context,s:PulseSummary,kind:String) {
         val now=System.currentTimeMillis()
         try {

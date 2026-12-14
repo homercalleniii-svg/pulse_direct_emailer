@@ -191,6 +191,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Saved daily times and sleep alert settings.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         }
+        findViewById<Button>(R.id.btnReopenGarmin).setOnClickListener { if(!ManualGarminBriefing.reopen(this))Toast.makeText(this,"Garmin Connect unavailable.",Toast.LENGTH_SHORT).show() }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
             if(ManualGarminBriefing.active(this)) { Toast.makeText(this,"Manual briefing already pending.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             val port = validFormPort() ?: return@setOnClickListener

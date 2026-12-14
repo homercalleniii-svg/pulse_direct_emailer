@@ -26,6 +26,7 @@ object ManualGarminBriefing {
         Operations.note(c,"manual_sync",status)
         prefs(c).edit().remove("token").remove("requested").commit()
     }
+    fun reopen(a:Activity):Boolean=try{val intent=a.packageManager.getLaunchIntentForPackage(PACKAGE);if(intent==null)false else {a.startActivity(intent);true}}catch(_:Exception){false}
     @Synchronized fun start(a:Activity):String {
         if(active(a))return "Manual briefing already pending."
         val token=UUID.randomUUID().toString()
@@ -54,7 +55,7 @@ object ManualGarminBriefing {
                 .setInputData(workDataOf("token" to token,"requested" to requested,"delay" to wait,"launch_note" to note))
                 .build()
             WorkManager.getInstance(a).enqueueUniqueWork(WORK,ExistingWorkPolicy.REPLACE,request)
-            if(launched) "Garmin opened; Pulse sends as soon as metrics are fresh, up to 2 minutes. You may return with Back." else "Manual briefing queued; $note."
+            if(launched) "Garmin opened; Pulse checks new health and energy data for up to 2 minutes. Use Back to return and reopen Connect if needed." else "Manual briefing queued; $note."
         }catch(_:Exception){finish(a,token,"Could not enqueue manual report");"Manual briefing could not be queued."}
     }
 }
@@ -70,7 +71,7 @@ class ManualBriefingWorker(c:Context,params:WorkerParameters):CoroutineWorker(c,
         val manual=ManualSyncRules.manualEvidence(wait,requested,System.currentTimeMillis())
         return try {
             val budget=BriefingRules.budget(wait>0,requested,System.currentTimeMillis())
-            val summary=MetricPoller.collect(c,manual=manual,windowMs=budget.coerceAtLeast(MetricPollRules.QUERY_TIMEOUT_MS),guard=guard)
+            val summary=MetricPoller.collect(c,manual=manual,windowMs=budget.coerceAtLeast(MetricPollRules.QUERY_TIMEOUT_MS),minimumSyncMs=if(wait>0)(SyncEnergyRules.GARMIN_SETTLE_MS-(System.currentTimeMillis()-requested)).coerceAtLeast(0L) else 0L,guard=guard)
             val note=inputData.getString("launch_note")?:"Not recorded"
             val report=summary.copy(diagnostic=summary.diagnostic+"\nManual Garmin preparation: $note; maximum sync window ${wait/1000}s. Opening Connect does not prove synchronization.")
             MetricHistory.logSummary(c,report,"Manual briefing")

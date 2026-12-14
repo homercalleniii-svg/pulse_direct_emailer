@@ -36,7 +36,7 @@ object RecoveryReader {
                     }
                     token=r.pageToken
                 }while(token!=null)
-                RecoveryRules.night(sessions,wall,zone)
+                sessions.mapNotNull{RecoveryRules.night(listOf(it),wall,zone)}
             }
         }
         val hrvJob=async {
@@ -48,7 +48,7 @@ object RecoveryReader {
                     token=r.pageToken
                 }while(token!=null)
                 MetricHistory.save(c,points)
-                RecoveryRules.signal(points,wall,zone)
+                RecoveryRules.signal((points+MetricHistory.history(c,wall).filter{it.metric=="HRV"}).distinctBy{it.source to it.time},wall,zone)
             }
         }
         val restJob=async {
@@ -60,15 +60,20 @@ object RecoveryReader {
                     token=r.pageToken
                 }while(token!=null)
                 MetricHistory.save(c,points)
-                RecoveryRules.signal(points,wall,zone)
+                RecoveryRules.signal((points+MetricHistory.history(c,wall).filter{it.metric=="RHR"}).distinctBy{it.source to it.time},wall,zone)
             }
         }
-        val liveNight=nightJob.await()
+        val liveNights=nightJob.await().orEmpty()
+        val liveNight=liveNights.maxWithOrNull(compareBy<NightRecovery>{it.end}.thenBy{if(it.quality!=null)1 else 0})
         val cachedNight=if(HealthSummaryReader.SLEEP in granted) MetricHistory.cachedNight(c,wall) else null
         val night=RecoveryRules.chooseNight(liveNight,cachedNight,wall)
-        val steps=if(night!=null && wall-night.end in 1L..24*RecoveryRules.HOUR && HealthSummaryReader.STEPS in granted) optional{
-            client.aggregate(AggregateRequest(metrics=setOf(StepsRecord.COUNT_TOTAL),timeRangeFilter=TimeRangeFilter.between(Instant.ofEpochMilli(night.end),now)))[StepsRecord.COUNT_TOTAL]
+        val anchor=EnergyModel.anchor(night,wall,zone)
+        val steps=if(anchor!=null && anchor<wall && HealthSummaryReader.STEPS in granted) optional{
+            client.aggregate(AggregateRequest(metrics=setOf(StepsRecord.COUNT_TOTAL),timeRangeFilter=TimeRangeFilter.between(Instant.ofEpochMilli(anchor),now)))[StepsRecord.COUNT_TOTAL]
         } else null
-        RecoveryRules.calculate(night,steps,hrvJob.await(),restJob.await(),wall,zone)
+        val history=MetricHistory.history(c,wall)
+        val hrv=hrvJob.await()?:if(HRV in granted)RecoveryRules.signal(history.filter{it.metric=="HRV"},wall,zone) else null
+        val resting=restJob.await()?:if(RESTING in granted)RecoveryRules.signal(history.filter{it.metric=="RHR"},wall,zone) else null
+        EnergyModel.estimate(night,liveNights+listOfNotNull(cachedNight),steps,hrv,resting,history.filter{HealthSummaryReader.HEART in granted||it.source.startsWith("BLE")},wall,zone)
     }
 }

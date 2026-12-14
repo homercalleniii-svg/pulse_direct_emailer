@@ -34,7 +34,7 @@ object EmailHud {
             val score=n.quality?.let{"Quality $it/100 est."}
             listOfNotNull("Latest sleep ($date): "+(measured?:interval),score,if(score==null)"Stage data incomplete" else null).joinToString(" • ")
         }?:"Sleep: awaiting synced record"
-        val eta=RecoveryRules.lowEta(r,awake).takeUnless{it=="N/A"}
+        val eta=if(r?.evidence?.startsWith("Low confidence")==true)null else RecoveryRules.lowEta(r,awake).takeUnless{it=="N/A"}
         val recovery=r?.energy?.let{"Energy: $it/100 est."+(eta?.let{" | ETA to low: $it (≤25; if awake, no added strain)"}?:"")+" • ${r.evidence}"}
         val heart=listOfNotNull(pulse?.let{"Heart rate: $it$pulseFlag • 60-min mean"},latest,peak,if(s.sampleCount>0)"${s.sampleCount} HR samples" else null).joinToString(" | ").ifEmpty{"Heart rate: awaiting readings"}
         val data="$quality"+(if(minutes>0)" • $minutes/60 min observed" else "")
