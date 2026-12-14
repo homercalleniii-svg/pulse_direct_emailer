@@ -10,7 +10,8 @@ import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 object Operations {
     private fun prefs(c:Context)=c.getSharedPreferences("pulse_operations",Context.MODE_PRIVATE)
     fun stamp(c:Context,key:String,value:Long=System.currentTimeMillis()) { prefs(c).edit().putLong(key,value).apply() }
@@ -27,19 +28,19 @@ object Operations {
         val observing=enabled||SleepAlerts.enabled(c)
         val work=try {
             withContext(Dispatchers.IO) {
-                val jobs=WorkManager.getInstance(c).getWorkInfosForUniqueWork("pulse_sleep_observations").get(3,TimeUnit.SECONDS)
+                val jobs=withTimeout(3000L) { WorkManager.getInstance(c).getWorkInfosForUniqueWorkFlow("pulse_sleep_observations").first() }
                 jobs.filter{!it.state.isFinished}.map{it.state.name}.distinct().joinToString().ifEmpty{"No active work registered"}
             }
-        } catch(e:CancellationException){throw e} catch(_:Exception){"WorkManager status unavailable"}
+        } catch(e:kotlinx.coroutines.TimeoutCancellationException){"WorkManager query timed out"} catch(e:CancellationException){throw e} catch(_:Exception){"WorkManager status unavailable"}
         val queued=try {
             withContext(Dispatchers.IO) {
-                WorkManager.getInstance(c).getWorkInfosByTag("pulse_fixed_slot").get(3,TimeUnit.SECONDS).count{!it.state.isFinished}.toString()
+                withTimeout(3000L) { WorkManager.getInstance(c).getWorkInfosByTagFlow("pulse_fixed_slot").first() }.count{!it.state.isFinished}.toString()
             }
-        } catch(e:CancellationException){throw e} catch(_:Exception){"Unknown"}
+        } catch(e:kotlinx.coroutines.TimeoutCancellationException){"WorkManager query timed out"} catch(e:CancellationException){throw e} catch(_:Exception){"Unknown"}
         val background=try {
             if(HealthConnectClient.getSdkStatus(c)!=HealthConnectClient.SDK_AVAILABLE) "Health Connect unavailable"
             else {val client=HealthConnectClient.getOrCreate(c);if(!HealthSummaryReader.backgroundSupported(client)) "Unsupported" else if(HealthSummaryReader.BACKGROUND in client.permissionController.getGrantedPermissions()) "Granted" else "Not granted"}
-        } catch(e:CancellationException){throw e} catch(_:Exception){"Unknown"}
+        } catch(e:kotlinx.coroutines.TimeoutCancellationException){"WorkManager query timed out"} catch(e:CancellationException){throw e} catch(_:Exception){"Unknown"}
         val battery=if(c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)) "Exempt from battery optimization" else "Not exempt; Android may delay work"
         val completed=p.getLong("observation_complete",0)
         return listOf(
