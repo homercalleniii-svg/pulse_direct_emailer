@@ -6,13 +6,25 @@
 <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp">
 <TextView android:id="@+id/tvDashboard" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="18dp" android:text="Reading available metrics…" android:textSize="18sp" android:lineSpacingExtra="8dp"/>
 </com.google.android.material.card.MaterialCardView>
-<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CURRENT STATUS · MANUAL" android:textSize="12sp" android:layout_marginTop="8dp"/>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CURRENT STATUS · OPTIONAL" android:textSize="12sp" android:layout_marginTop="8dp"/>
 <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="8dp">
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
 <TextView android:id="@+id/tvCurrentStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Not set" android:textSize="20sp" android:textStyle="bold" android:accessibilityLiveRegion="polite"/>
+<TextView android:id="@+id/tvStatusTimestamp" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:visibility="gone"/>
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
 <Button android:id="@+id/btnEditStatus" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Set / edit"/>
 <Button android:id="@+id/btnClearStatus" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Clear"/>
+</LinearLayout>
+</LinearLayout>
+</com.google.android.material.card.MaterialCardView>
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="NOTES · OPTIONAL" android:textSize="12sp" android:layout_marginTop="8dp"/>
+<com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="8dp">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+<TextView android:id="@+id/tvCurrentNotes" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Not set" android:textSize="16sp" android:accessibilityLiveRegion="polite"/>
+<TextView android:id="@+id/tvNotesTimestamp" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:visibility="gone"/>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+<Button android:id="@+id/btnEditNotes" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Set / edit"/>
+<Button android:id="@+id/btnClearNotes" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Clear"/>
 </LinearLayout>
 </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
@@ -41,7 +53,7 @@
 <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails &amp; Sleep Alerts" android:layout_marginBottom="8dp" />
 <Button android:id="@+id/btnPermissions" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Settings: permissions &amp; device" android:layout_marginBottom="8dp" />
 <Button android:id="@+id/btnExportBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Export encrypted settings backup" />
-<Button android:id="@+id/btnImportBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Restore encrypted settings backup" /><TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Encrypted settings backup excludes local weight, status and check-in logs. Keep a backup before uninstalling. Reports use local device time." android:textSize="14sp" android:layout_marginTop="10dp" android:layout_marginBottom="4dp" /></LinearLayout>
+<Button android:id="@+id/btnImportBackup" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Restore encrypted settings backup" /><TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Encrypted settings backup excludes local weight, status, notes and check-in logs. Keep a backup before uninstalling. Reports use local device time." android:textSize="14sp" android:layout_marginTop="10dp" android:layout_marginBottom="4dp" /></LinearLayout>
 <Button android:id="@+id/btnDiagnosticsToggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Diagnostics +" />
 <LinearLayout android:id="@+id/diagnosticsPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"><TextView android:id="@+id/tvOperations" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp" android:text="Checking background operations…" android:textSize="14sp" />
 <Button android:id="@+id/btnRefreshOperations" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Refresh operational status" />

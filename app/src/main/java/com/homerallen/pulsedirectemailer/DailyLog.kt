@@ -25,13 +25,26 @@ object DailyLog {
         val j=JSONObject().put("time",v.time).put("energy",v.energy).put("restored",v.restored).put("sleepiness",v.sleepiness).put("strain",v.strain).put("awakeHours",v.awakeHours)
         return prefs(c).edit().putString("checkin",j.toString()).commit()
     }
-    fun status(c:Context):String?=prefs(c).getString("manual_status",null)?.let{ManualStatusRules.normalize(it)}?.takeIf{it.isNotEmpty()}
-    fun applyStatus(c:Context,raw:String):Boolean {
-        val normalized=ManualStatusRules.normalize(raw)?:return false
+    fun manualFields(c:Context):ManualFields {
+        val stored=prefs(c).all
+        fun read(key:String,normalize:(String)->String?):TimestampedText? {
+            val text=(stored[key] as? String)?.let(normalize)?.takeIf{it.isNotEmpty()}?:return null
+            return TimestampedText(text,(stored[key+"_time"] as? Long)?.takeIf{it>0})
+        }
+        return ManualFields(read("manual_status",ManualStatusRules::normalize),read("manual_notes",TimestampedTextRules::normalizeNotes))
+    }
+    fun status(c:Context):String?=manualFields(c).status?.text
+    private fun applyText(c:Context,key:String,normalized:String?,now:Long):Boolean {
+        if(normalized==null||now<=0)return false
         val edit=prefs(c).edit()
-        if(normalized.isEmpty())edit.remove("manual_status") else edit.putString("manual_status",normalized)
+        if(normalized.isEmpty())edit.remove(key).remove(key+"_time")
+        else edit.putString(key,normalized).putLong(key+"_time",now)
         return edit.commit()
     }
+    fun applyStatus(c:Context,raw:String,now:Long=System.currentTimeMillis()):Boolean =
+        applyText(c,"manual_status",ManualStatusRules.normalize(raw),now)
+    fun applyNotes(c:Context,raw:String,now:Long=System.currentTimeMillis()):Boolean =
+        applyText(c,"manual_notes",TimestampedTextRules.normalizeNotes(raw),now)
     fun clearWeight(c:Context,now:Long=System.currentTimeMillis()):Boolean=prefs(c).edit().remove("weight_"+DailyRules.day(now,ZoneId.systemDefault())).commit()
     fun clear(c:Context)=prefs(c).edit().clear().commit()
 }

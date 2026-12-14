@@ -14,7 +14,7 @@ object EmailHud {
     }
     @Suppress("UNUSED_PARAMETER")
     fun render(s:PulseSummary,version:String,kind:String,now:Instant,zone:ZoneId,wakeStatus:String,
-        scheduledSlot:Long?=null,sleepDurationMs:Long?=null,lab:Boolean=false,dailyWeight:DailyWeight?=null,currentStatus:String?=null):HudReport {
+        scheduledSlot:Long?=null,sleepDurationMs:Long?=null,lab:Boolean=false,dailyWeight:DailyWeight?=null,currentStatus:String?=null,manualFields:ManualFields=ManualFields(status=currentStatus?.let{TimestampedText(it)})):HudReport {
         val wall=now.toEpochMilli()
         val pulseTime=s.latestHeart?.time?:runCatching{Instant.parse(s.latestSampleIso).toEpochMilli()}.getOrNull()
         val pulse=s.avgBpm?.takeIf{it in 1..300&&s.pulseCoverage?.fresh!=false&&BriefingRules.fresh(pulseTime,wall)}?.let{"$it bpm"+s.pulseCoverage?.qualifier.orEmpty()}
@@ -23,13 +23,15 @@ object EmailHud {
         val r=s.recovery
         val energy=r?.energy?.takeIf{it in 0..100&&BriefingRules.fresh(r.asOf,wall)}
         val weight=DailyRules.today(dailyWeight,wall,zone)
-        val status=currentStatus?.let{ManualStatusRules.normalize(it)}?.takeIf{it.isNotEmpty()}
+        val status=TimestampedTextRules.line("Status",manualFields.status,wall,zone)
+        val notes=TimestampedTextRules.line("Notes",manualFields.notes,wall,zone)
         return HudReport("1 pulse",listOfNotNull(
             pulse?.let{"Pulse: $it"},
             state?.let{"Awake: $it"},
             energy?.let{"Energy Level (est. ${energyConfidence(r)} confidence): $it/100"},
             weight?.let{"Weight: "+String.format(java.util.Locale.US,"%.1f",it.pounds)+" lbs"},
-            status?.let{"Status: $it"}
+            status,
+            notes
         ).joinToString("\n"))
     }
 }
