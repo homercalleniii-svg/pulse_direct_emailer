@@ -32,6 +32,6 @@ object EmailHud {
             weight?.let{"Weight: "+String.format(java.util.Locale.US,"%.1f",it.pounds)+" lbs"},
             status,
             notes
-        ).joinToString("\n"))
+        ).plus(JournalRules.reportLines(manualFields.journal,wall,zone)).joinToString("\n"))
     }
 }

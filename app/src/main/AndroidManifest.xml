@@ -23,7 +23,7 @@
         <package android:name="com.garmin.android.apps.connectmobile" />
     </queries>
     <application android:allowBackup="false" android:label="Pulse Direct Emailer"
-        android:supportsRtl="true" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:supportsRtl="true" android:theme="@style/Theme.Pulse">
         <receiver android:name=".SleepSignalReceiver" android:exported="false" />
         <receiver android:name=".PulseScheduleReceiver" android:exported="false">
             <intent-filter>

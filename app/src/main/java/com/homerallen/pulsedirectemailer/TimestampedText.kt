@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class TimestampedText(val text:String,val appliedAt:Long?=null)
-data class ManualFields(val status:TimestampedText?=null,val notes:TimestampedText?=null)
+data class ManualFields(val status:TimestampedText?=null,val notes:TimestampedText?=null,val journal:List<JournalEntry> = emptyList())
 object TimestampedTextRules {
     const val MAX_NOTES=500
     fun normalizeNotes(raw:String):String? {

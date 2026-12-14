@@ -233,8 +233,10 @@ class MainActivity : AppCompatActivity() {
         field.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         syncWeightDay()
         findViewById<Button>(R.id.btnEditStatus).setOnClickListener{showStatusEditor()}
-        findViewById<Button>(R.id.btnEditNotes).setOnClickListener{showStatusEditor(notes=true)}
-        findViewById<Button>(R.id.btnClearNotes).setOnClickListener{if(DailyLog.applyNotes(this,"")){refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear notes",Toast.LENGTH_SHORT).show()}
+        findViewById<Button>(R.id.btnEditNotes).setOnClickListener{showAddNote()}
+        findViewById<Button>(R.id.btnViewJournal).setOnClickListener{showJournal()}
+        findViewById<Button>(R.id.btnArchiveJournal).setOnClickListener{androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stop sharing all notes?").setMessage("Notes stay in your local journal but are omitted from future reports.").setNegativeButton("Cancel",null).setPositiveButton("Archive"){_,_->if(JournalStore.archiveAll(this)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Journal could not be updated",Toast.LENGTH_SHORT).show()}.show()}
+        setupNavigation()
         findViewById<Button>(R.id.btnClearStatus).setOnClickListener{if(DailyLog.applyStatus(this,"")){refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear status",Toast.LENGTH_SHORT).show()}
         findViewById<Button>(R.id.btnClearWeight).setOnClickListener{if(DailyLog.clearWeight(this)){field.text.clear();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear weight",Toast.LENGTH_SHORT).show()}
         findViewById<Button>(R.id.btnSaveWeight).setOnClickListener {
@@ -265,25 +267,69 @@ class MainActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.etDailyWeight).setText(DailyLog.weight(this)?.pounds?.toString().orEmpty())
         return changed
     }
-    private fun showStatusEditor(notes:Boolean=false){
-        val fields=DailyLog.manualFields(this)
+    private fun setupNavigation(){
+        val tabs=listOf(R.id.btnHomeTab to R.id.homePanel,R.id.btnJournalTab to R.id.journalPanel,R.id.btnSettingsTab to R.id.configPanel)
+        fun select(panel:Int){
+            tabs.forEach{(button,view)->
+                findViewById<android.view.View>(view).visibility=if(view==panel)android.view.View.VISIBLE else android.view.View.GONE
+                findViewById<Button>(button).isEnabled=view!=panel
+            }
+        }
+        tabs.forEach{(button,view)->findViewById<Button>(button).setOnClickListener{select(view);refreshDaily()}}
+        select(R.id.homePanel)
+    }
+    private fun showStatusEditor(){
         val input=EditText(this).apply{
-            hint=if(notes)"Optional notes" else "e.g. Swimming, working out, resting"
-            setSingleLine(true)
-            filters=arrayOf(android.text.InputFilter.LengthFilter(if(notes)TimestampedTextRules.MAX_NOTES else ManualStatusRules.MAX_LENGTH))
-            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-            isSaveEnabled=false
-            setText((if(notes)fields.notes else fields.status)?.text.orEmpty())
-            selectAll()
+            hint="e.g. Swimming, working out, resting"
+            setSingleLine(true);filters=arrayOf(android.text.InputFilter.LengthFilter(ManualStatusRules.MAX_LENGTH))
+            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
+            setText(DailyLog.status(this@MainActivity).orEmpty());selectAll()
         }
         val container=LinearLayout(this).apply{setPadding(24,8,24,8);addView(input,LinearLayout.LayoutParams(-1,-2))}
-        val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if(notes)"Notes" else "Current status").setMessage("Optional. Apply saves text and its current timestamp. Blank clears it. Applied text is sent to all configured recipients.").setView(container).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
+        val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Current status").setMessage("Optional. Apply saves text and its timestamp. Blank clears it. Applied status is shared with report recipients.").setView(container).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
         dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
             val raw=input.text.toString()
-            if((if(notes)TimestampedTextRules.normalizeNotes(raw) else ManualStatusRules.normalize(raw))==null){input.error="Use a single line of plain text";return@setOnClickListener}
-            if(if(notes)DailyLog.applyNotes(this,raw) else DailyLog.applyStatus(this,raw)){dialog.dismiss();refreshDaily();refreshStatus()}else input.error="Could not save"
+            if(ManualStatusRules.normalize(raw)==null){input.error="Use a single line of plain text";return@setOnClickListener}
+            if(DailyLog.applyStatus(this,raw)){dialog.dismiss();refreshDaily();refreshStatus()}else input.error="Could not save"
         }}
         dialog.show()
+    }
+    private fun showAddNote(){
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
+        val input=EditText(this).apply{
+            hint="Write a journal entry";setSingleLine(true)
+            filters=arrayOf(android.text.InputFilter.LengthFilter(TimestampedTextRules.MAX_NOTES))
+            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
+        }
+        val share=CheckBox(this).apply{text="Include in future pulse emails";isChecked=true}
+        panel.addView(input);panel.addView(share)
+        val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("New journal entry").setMessage("A separate timestamp is saved for every entry. Shared entries go to all configured recipients.").setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Add",null).create()
+        dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val raw=input.text.toString()
+            if(TimestampedTextRules.normalizeNotes(raw).isNullOrEmpty()){input.error="Enter a nonblank, single-line note";return@setOnClickListener}
+            if(JournalStore.add(this,raw,share.isChecked)){dialog.dismiss();refreshDaily();refreshStatus()}
+            else input.error="Could not add entry. Journal limit: ${JournalRules.MAX_ENTRIES}; delete an entry if full."
+        }}
+        dialog.show()
+    }
+    private fun showJournal(){
+        val items=JournalStore.entries(this)
+        if(items==null){Toast.makeText(this,"Journal data unavailable; stored data preserved.",Toast.LENGTH_LONG).show();return}
+        if(items.isEmpty()){Toast.makeText(this,"No journal entries yet",Toast.LENGTH_SHORT).show();return}
+        val ordered=items.asReversed()
+        val wall=System.currentTimeMillis();val zone=java.time.ZoneId.systemDefault()
+        val labels=ordered.map{e->e.text+"\n"+(TimestampedTextRules.timestamp(e.timestamped(),wall,zone)?:"Timestamp unavailable")+" · "+(if(e.included)"In reports" else "Local only")}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Journal · ${items.size} entries").setItems(labels.toTypedArray()){_,i->showJournalEntry(ordered[i])}.setNegativeButton("Close",null).show()
+    }
+    private fun showJournalEntry(e:JournalEntry){
+        val action=if(e.included)"Keep local only" else "Include in reports"
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Journal entry").setMessage(e.text).setPositiveButton(action){_,_->
+            if(JournalStore.include(this,e.id,!e.included)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Entry could not be updated",Toast.LENGTH_SHORT).show()
+        }.setNeutralButton("Delete"){_,_->
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Delete this entry?").setMessage("This permanently removes the local entry. Previously delivered emails are unaffected.").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->
+                if(JournalStore.delete(this,e.id)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Entry could not be deleted",Toast.LENGTH_SHORT).show()
+            }.show()
+        }.setNegativeButton("Close",null).show()
     }
     private fun refreshDaily(){
         syncWeightDay()
@@ -299,7 +345,12 @@ class MainActivity : AppCompatActivity() {
             findViewById<Button>(clearId).isEnabled=entry!=null
         }
         display(fields.status,R.id.tvCurrentStatus,R.id.tvStatusTimestamp,R.id.btnClearStatus)
-        display(fields.notes,R.id.tvCurrentNotes,R.id.tvNotesTimestamp,R.id.btnClearNotes)
+        val journal=JournalStore.entries(this)
+        val count=journal?.count{it.included}?:0
+        findViewById<TextView>(R.id.tvJournalCount).text=if(journal==null)"Journal unavailable" else "${journal.size} entries · $count in reports"
+        findViewById<TextView>(R.id.tvCurrentNotes).text=if(journal==null)"Stored entries could not be read." else journal.asReversed().take(4).joinToString("\n\n"){e->e.text+"\n"+(TimestampedTextRules.timestamp(e.timestamped(),wall,zone)?:"Timestamp unavailable")+" · "+(if(e.included)"In reports" else "Local only")}.ifEmpty{"No entries yet. Add a note to start your timeline."}
+        findViewById<Button>(R.id.btnArchiveJournal).isEnabled=count>0
+        findViewById<Button>(R.id.btnViewJournal).isEnabled=!journal.isNullOrEmpty()
         val c=DailyLog.checkIn(this)
         val w=DailyLog.weight(this)
         findViewById<TextView>(R.id.tvDailyStatus).text=(w?.let{"Today: "+it.pounds+" lbs"}?:"Weight not logged today")+"  •  "+(if(DailyRules.fresh(c,System.currentTimeMillis()))"Check-in saved" else "Check-in due")
@@ -392,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
         }
         add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
-        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights, current status, notes and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily();refreshStatus()}.show() }
+        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights, current status, journal entries and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily();refreshStatus()}.show() }
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
@@ -491,7 +542,7 @@ class MainActivity : AppCompatActivity() {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val recovery=try{kotlinx.coroutines.withTimeoutOrNull(6500L){RecoveryReader.collect(this@MainActivity)}}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){null}
             val now=java.time.Instant.now()
-            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),manualFields=DailyLog.manualFields(this@MainActivity))
+            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),manualFields=DailyLog.manualFields(this@MainActivity).copy(journal=emptyList()))
             findViewById<TextView>(R.id.tvDashboard).text=card.body.ifBlank{"No reportable measurements yet"}
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<style name="Theme.Pulse" parent="Theme.Material3.DayNight.NoActionBar">
+<item name="colorPrimary">#82D4DB</item>
+<item name="colorOnPrimary">#00363A</item>
+<item name="colorSecondary">#B2CBD0</item>
+<item name="colorOnSecondary">#1E353A</item>
+</style>
+</resources>
