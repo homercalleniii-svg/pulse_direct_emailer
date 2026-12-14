@@ -18,7 +18,7 @@ object EmailHud {
         val sustained=wakeStatus.startsWith("Sustained wake (est.)")
         val status=when{duration!=null->"Sleep alert $duration est.";sustained->"Sustained wake est.";else->state}
         val r=s.recovery
-        val subject="PULSE • HR $pulse$pulseFlag | $status"+(r?.reserve?.let{" | Reserve $it/100 est."}?:"")
+        val subject="PULSE • HR $pulse$pulseFlag | $status"+(r?.energy?.let{" | Energy $it/100 est."}?:"")
         val latest=s.latestHeart?.let{"${it.value.toInt()} bpm"}?:"N/A"
         val peak=s.peakHeart?.let{"$it bpm"}?:"N/A"
         val missing=BriefingRules.missing(s,now.toEpochMilli())
@@ -28,7 +28,7 @@ object EmailHud {
         val wake=if(sustained)" • "+wakeStatus.removePrefix("Sustained wake (est.): ")+" (est.)" else ""
         val night=r?.night
         val sleep=night?.quality?.let{"${RecoveryRules.duration(night.sleepMinutes)} • Quality $it/100 est."}?:"N/A"
-        val recovery=r?.reserve?.let{"Reserve $it/100 | Energy ${r.energy}/100 est. • ${r.evidence}"}?:"Reserve / energy N/A"
+        val recovery=r?.energy?.let{"Energy: $it/100 est. | ETA to low: ${RecoveryRules.lowEta(r,awake)} (≤25; if awake, no added strain) • ${r.evidence}"}?:"Energy: N/A | ETA to low: N/A"
         val body=listOf(
             "PULSE / BRIEFING • ${stamp(now,zone)} • $kind$timing",
             "Heart rate: $pulse$pulseFlag • 60-min mean | Latest: $latest | Peak: $peak | ${s.sampleCount} HR samples",

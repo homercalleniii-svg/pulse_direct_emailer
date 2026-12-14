@@ -8,9 +8,12 @@ data class SleepSlice(val start:Long,val end:Long,val asleep:Boolean?)
 data class NightSession(val start:Long,val end:Long,val stages:List<SleepSlice>,val source:String)
 data class NightRecovery(val start:Long,val end:Long,val sleepMinutes:Int?,val efficiency:Int?,val coverage:Int,val quality:Int?,val source:String)
 data class DailySignal(val latest:Double,val reference:Double?,val time:Long,val source:String,val baselineDays:Int)
-data class RecoverySnapshot(val night:NightRecovery?=null,val steps:Long?=null,val hrv:DailySignal?=null,val resting:DailySignal?=null,val reserve:Int?=null,val energy:Int?=null,val evidence:String="Unavailable",val asOf:Long=0L)
+data class RecoverySnapshot(val night:NightRecovery?=null,val steps:Long?=null,val hrv:DailySignal?=null,val resting:DailySignal?=null,val reserve:Int?=null,val energy:Int?=null,val evidence:String="Unavailable",val asOf:Long=0L,val lowEtaMinutes:Int?=null,val lowBeyondHorizon:Boolean=false)
 object RecoveryRules {
     const val HOUR=3_600_000L
+    const val LOW_ENERGY=25
+    const val FORECAST_HOURS=12
+    const val FORECAST_STEP_MIN=30
     fun night(sessions:List<NightSession>,now:Long,zone:ZoneId):NightRecovery? {
         val date=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val midnight=date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -54,12 +57,27 @@ object RecoveryRules {
         val hrvDrain=hrv?.reference?.takeIf{it>0}?.let{((1-hrv.latest/it)*25).coerceIn(0.0,15.0)}?:0.0
         val restingDrain=resting?.reference?.let{((resting.latest-it)*0.8).coerceIn(0.0,12.0)}?:0.0
         val reserve=(quality-hours*3-stepDrain-hrvDrain-restingDrain).roundToInt().coerceIn(0,100)
-        val localHour=Instant.ofEpochMilli(now).atZone(zone).hour
-        val nightPenalty=if(localHour in 0..5)10 else 0
-        val inertia=if(elapsed<30*60000L)10 else 0
-        val energy=(reserve-nightPenalty-inertia).coerceIn(0,100)
+        fun projectEnergy(at:Long):Int {
+            val sinceSleep=at-night.end
+            val remaining=(quality-sinceSleep.toDouble()/HOUR*3-stepDrain-hrvDrain-restingDrain).roundToInt().coerceIn(0,100)
+            val localHour=Instant.ofEpochMilli(at).atZone(zone).hour
+            val nightPenalty=if(localHour in 0..5)10 else 0
+            val inertia=if(sinceSleep<30*60000L)10 else 0
+            return (remaining-nightPenalty-inertia).coerceIn(0,100)
+        }
+        val energy=projectEnergy(now)
+        // Conditional forecast: continued wakefulness, no added activity or physiological strain.
+        // Sample every 30 minutes and never extrapolate beyond the model\u0027s 24h validity.
+        val limit=minOf(FORECAST_HOURS*60,((24*HOUR-elapsed)/60000L).toInt())
+        val eta=if(energy<=LOW_ENERGY)0 else (FORECAST_STEP_MIN..limit step FORECAST_STEP_MIN).firstOrNull{projectEnergy(now+it*60000L)<=LOW_ENERGY}
         val inputs=1+listOf(steps!=null,hrv?.reference!=null,resting?.reference!=null).count{it}
-        return base.copy(reserve=reserve,energy=energy,evidence=if(inputs==4)"Full model inputs" else "Partial inputs ($inputs/4)")
+        return base.copy(reserve=reserve,energy=energy,evidence=if(inputs==4)"Full model inputs" else "Partial inputs ($inputs/4)",lowEtaMinutes=eta,lowBeyondHorizon=eta==null&&limit==FORECAST_HOURS*60)
+    }
+    fun lowEta(r:RecoverySnapshot?,awakePercent:Int?):String {
+        if(r?.energy==null)return "N/A"
+        if(r.energy<=LOW_ENERGY)return "Now"
+        if(awakePercent==null||awakePercent<=50)return "N/A"
+        return r.lowEtaMinutes?.let{"~"+duration(it)}?:if(r.lowBeyondHorizon)">12h" else "N/A"
     }
     fun duration(minutes:Int?):String=minutes?.let{"${it/60}h ${it%60}m"}?:"N/A"
 }

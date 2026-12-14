@@ -55,6 +55,7 @@ object MetricHistory {
                 put("state_observed",s.stateObservedWall?:org.json.JSONObject.NULL);put("state_reason",s.likelihood.reason)
                 s.recovery?.let{r->
                     put("reserve",r.reserve?:org.json.JSONObject.NULL);put("energy",r.energy?:org.json.JSONObject.NULL)
+                    put("low_eta_minutes",r.lowEtaMinutes?:org.json.JSONObject.NULL);put("low_beyond_horizon",r.lowBeyondHorizon);put("low_threshold",RecoveryRules.LOW_ENERGY)
                     put("recovery_as_of",r.asOf);put("recovery_evidence",r.evidence);put("steps_since_sleep",r.steps?:org.json.JSONObject.NULL)
                     r.night?.let{n->put("sleep_start",n.start);put("sleep_end",n.end);put("sleep_minutes",n.sleepMinutes?:org.json.JSONObject.NULL);put("sleep_quality",n.quality?:org.json.JSONObject.NULL);put("sleep_efficiency",n.efficiency?:org.json.JSONObject.NULL);put("stage_coverage",n.coverage);put("sleep_source",n.source)}
                     r.hrv?.let{v->put("hrv_rmssd",v.latest);put("hrv_reference",v.reference?:org.json.JSONObject.NULL);put("hrv_source",v.source);put("hrv_time",v.time);put("hrv_baseline_days",v.baselineDays)}

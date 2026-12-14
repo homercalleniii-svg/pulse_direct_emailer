@@ -22,5 +22,6 @@ class EmailHudTest {
     @Test fun sleepAlert()=assertTrue(render(kind="Sleep alert",duration=75*60_000L).body.contains("Sleep alert 1h 15m est."))
     @Test fun oxygenNeverInEmail(){val r=render(s.copy(avgSpo2=97.0,oxygenLatestWall=now.toEpochMilli()));assertFalse(r.subject.contains("SpO"));assertFalse(r.body.contains("97.0%"));assertFalse(r.body.contains("oxygen",true))}
     @Test fun latestAndPeak(){val b=render(s.copy(latestHeart=MetricPoint("HR",now.toEpochMilli(),82.0,"BLE"),peakHeart=96)).body;assertTrue(b.contains("Latest: 82 bpm | Peak: 96 bpm"))}
+    @Test fun onlyOneEnergyMetric(){val r=render(s.copy(recovery=RecoverySnapshot(reserve=76,energy=66,lowEtaMinutes=180)));assertTrue(r.subject.contains("Energy 66/100"));assertTrue(r.body.contains("Energy: 66/100"));assertTrue(r.body.contains("ETA to low: ~3h 0m"));assertFalse(r.subject.contains("Reserve"));assertFalse(r.body.contains("Reserve"));assertEquals(5,r.body.lines().size)}
     @Test fun noHtmlOrMarkdownMarkup(){val b=render().body;assertFalse(b.contains("<html"));assertFalse(b.contains("**"));assertEquals(5,b.lines().size)}
 }

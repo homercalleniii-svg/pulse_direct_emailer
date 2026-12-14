@@ -30,5 +30,11 @@ class RecoveryRulesTest {
     @Test fun separateEnergy(){val n=score()!!.copy(end=now-1000);val r=RecoveryRules.calculate(n,null,null,null,now,zone);assertEquals(r.reserve!!-10,r.energy)}
     @Test fun noPersonalBaseline(){val v=MetricPoint("HRV",now,40.0,"watch");assertNull(RecoveryRules.signal(listOf(v),now,zone)?.reference)}
     @Test fun personalBaseline(){val pts=(0..3).map{MetricPoint("HRV",now-it*24*RecoveryRules.HOUR,40.0+it,"watch")};assertEquals(42.0,RecoveryRules.signal(pts,now,zone)!!.reference!!,0.01)}
+    @Test fun lowNow(){val x=RecoveryRules.calculate(score()!!.copy(quality=20),null,null,null,now,zone);assertEquals(0,x.lowEtaMinutes);assertEquals("Now",RecoveryRules.lowEta(x,90))}
+    @Test fun forecastWithinHorizon(){val x=RecoveryRules.calculate(score()!!.copy(quality=46),null,null,null,now,zone);assertEquals(300,x.lowEtaMinutes);assertEquals("~5h 0m",RecoveryRules.lowEta(x,90))}
+    @Test fun beyondHorizon(){val x=RecoveryRules.calculate(score(),null,null,null,now,zone);assertTrue(x.lowBeyondHorizon);assertEquals(">12h",RecoveryRules.lowEta(x,90))}
+    @Test fun unknownEnergyNoForecast(){assertEquals("N/A",RecoveryRules.lowEta(RecoverySnapshot(),90))}
+    @Test fun asleepNoForecast(){val x=RecoveryRules.calculate(score()!!.copy(quality=46),null,null,null,now,zone);assertEquals("N/A",RecoveryRules.lowEta(x,10))}
+    @Test fun unknownStateNoForecast(){val x=RecoveryRules.calculate(score()!!.copy(quality=46),null,null,null,now,zone);assertEquals("N/A",RecoveryRules.lowEta(x,null))}
     @Test fun oldSignalExcluded(){assertNull(RecoveryRules.signal(listOf(MetricPoint("HRV",now-25*RecoveryRules.HOUR,40.0,"watch")),now,zone))}
 }
