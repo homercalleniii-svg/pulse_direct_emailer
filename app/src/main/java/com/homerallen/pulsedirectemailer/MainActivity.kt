@@ -21,6 +21,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etSleepThreshold: EditText
     private lateinit var etFallbackBpm: EditText
     private lateinit var tvStatus: TextView
+    private lateinit var tvOperations: TextView
+    private var operationsJob: kotlinx.coroutines.Job? = null
 
     private val requestHealthPermissions = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -136,6 +138,8 @@ class MainActivity : AppCompatActivity() {
         etIntervalHours = findViewById(R.id.etIntervalHours)
         etFallbackBpm = findViewById(R.id.etFallbackBpm)
         tvStatus = findViewById(R.id.tvStatus)
+        tvOperations = findViewById(R.id.tvOperations)
+        findViewById<Button>(R.id.btnRefreshOperations).setOnClickListener { refreshStatus() }
         val cfg = MailPrefs.load(this)
         etSenderEmail.setText(cfg.senderEmail)
         etAppPassword.setText(cfg.appPassword)
@@ -213,7 +217,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::tvStatus.isInitialized) refreshStatus()
+        operationsJob?.cancel()
+        operationsJob=lifecycleScope.launch {
+            while(true) { tvOperations.text=Operations.describe(this@MainActivity); kotlinx.coroutines.delay(15_000L) }
+        }
     }
+    override fun onPause() { operationsJob?.cancel(); operationsJob=null; super.onPause() }
     private fun showScheduleEditor() {
         val original = PulseSchedule.parseTimes(etIntervalHours.text.toString()) ?: PulseSchedule.parseTimes(PulseSchedule.DEFAULT_TIMES)!!
         val draft = original.toMutableList()
@@ -354,6 +363,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun refreshStatus() {
         lifecycleScope.launch {
+            tvOperations.text=Operations.describe(this@MainActivity)
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"

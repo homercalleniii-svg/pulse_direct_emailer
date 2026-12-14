@@ -48,6 +48,8 @@ object PulseSchedule {
         prefs(context).edit().putBoolean("enabled", false).apply()
         invalidate(context)
         alarm(context).cancel(intent(context))
+        Operations.stamp(context,"next_alarm",0)
+        Operations.note(context,"alarm_result","Cancelled")
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
         WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
     }
@@ -57,7 +59,14 @@ object PulseSchedule {
         val times = parseTimes(timesText(context)) ?: parseTimes(DEFAULT_TIMES)!!
         val next = ScheduleRules.next(now,times) ?: return
         val slot = next.toInstant().toEpochMilli()
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot,prefs(context).getLong("generation",0L)))
+        try {
+            alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot,prefs(context).getLong("generation",0L)))
+            Operations.stamp(context,"next_alarm",slot)
+            Operations.note(context,"alarm_result","Registered (inexact)")
+        } catch(e:Exception) {
+            Operations.stamp(context,"next_alarm",0)
+            Operations.note(context,"alarm_result","Registration failed: ${e.javaClass.simpleName}")
+        }
     }
     fun onReceive(context: Context, received: Intent) {
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
@@ -68,6 +77,7 @@ object PulseSchedule {
         }
         if (!prefs(context).getBoolean("enabled", false)) return
         if (received.action == ACTION) {
+            Operations.stamp(context,"alarm_callback")
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)
             val generation = received.getLongExtra(EXTRA_GENERATION,-1L)
             if (isCurrent(context,slot,generation)) {

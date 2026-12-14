@@ -68,8 +68,12 @@ class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,
         val c = applicationContext
         if (!SleepAlerts.enabled(c) && !PulseSchedule.enabled(c)) return Result.success()
         val started = System.currentTimeMillis()
+        Operations.stamp(c,"observation_start",started)
         val summary = HealthSummaryReader.getHourlySummary(c)
-        if (SleepAlerts.enabled(c) || PulseSchedule.enabled(c)) WakeTracker.record(c,summary)
+        if (SleepAlerts.enabled(c) || PulseSchedule.enabled(c)) {
+            WakeTracker.record(c,summary)
+            Operations.stamp(c,"observation_complete")
+        }
         if (!SleepAlerts.enabled(c)) return Result.success()
         val awake = summary.likelihood.awakePercent
         val high = awake != null && 100-awake >= SleepAlerts.threshold(c)

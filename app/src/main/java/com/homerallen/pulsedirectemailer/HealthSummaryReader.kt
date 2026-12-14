@@ -22,7 +22,8 @@ data class PulseSummary(
     val avgSpo2: Double? = null,
     val spo2Count: Int = 0,
     val likelihood: Likelihood = Likelihood(null, "Insufficient evidence"),
-    val wakeEvidenceWall: Long = 0L
+    val wakeEvidenceWall: Long = 0L,
+    val pulseCoverage: PulseCoverage? = null
 )
 object HealthSummaryReader {
     val HEART = HealthPermission.getReadPermission(HeartRateRecord::class)
@@ -199,15 +200,14 @@ object HealthSummaryReader {
               catch (ex: Exception) { notes.add("Step query failed: ${ex.javaClass.simpleName}.") }
         } else notes.add("Optional steps read permission missing.")
         val reference = baseline.sorted().takeIf { it.size >= 20 }?.let { it[it.size / 2] }
-        val fresh = latest?.isAfter(now.minus(10, ChronoUnit.MINUTES)) == true
-        val covered = hourly.keys.firstOrNull()?.isBefore(now.minus(40, ChronoUnit.MINUTES)) == true
-        val lowerPulse = fresh && covered && count >= 10 && avg != null && reference != null && avg <= reference - 5L
+        val coverage = PulseCoverageRules.assess(now,hourly.keys)
+        val lowerPulse = coverage.adequate && avg != null && reference != null && avg <= reference - 5L
         val evidence = StateEvidence(
             manual = manualInteraction, reportedStage = state, recentUnlock = activity.recentUnlock,
             inactivePhone = activity.inactiveFor90Minutes, recentSteps = recentSteps,
             sleepClassifierHigh = classifier.high, sleepClassifierLow = classifier.low,
             lowerRecentPulse = lowerPulse, phoneMotion = classifier.motion, interactiveUnlocked = activity.interactiveUnlocked)
-        notes.add("Pulse corroboration: fresh=$fresh, span reaches beyond 40 min=$covered, count=$count, reference median=${reference ?: "N/A"}, reduced pulse=$lowerPulse. Oxygen not a state classifier input.")
+        notes.add("Pulse corroboration: fresh=${coverage.fresh}, actual sample span=${coverage.spanMinutes} min, largest internal gap=${coverage.maxGapMinutes} min, coverage adequate=${coverage.adequate}, count=$count, reference median=${reference ?: "N/A"}, reduced pulse=$lowerPulse. Oxygen not a state classifier input.")
         state = StateFusion.evaluate(evidence)
         val likelihood = StateFusion.likelihood(evidence)
         // Use new timestamped phone activity, or a current wearable awake stage as a repeated current observation.
@@ -221,7 +221,7 @@ object HealthSummaryReader {
                 else "Background health read permission granted.")
         } catch (ex: Exception) { notes.add("Background capability could not be checked.") }
         return PulseSummary(avg, count, state, "Health Connect", latest?.toString() ?: "none",
-            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence)
+            if (avg != null) "hourly average" else "unavailable", notes.joinToString("\n"), avgSpo2, spo2Count, likelihood, wakeEvidence, coverage)
     }
     private fun unavailable(context: Context, reason: String, manual: Boolean): PulseSummary {
         val phone = PhoneActivity.read(context)
