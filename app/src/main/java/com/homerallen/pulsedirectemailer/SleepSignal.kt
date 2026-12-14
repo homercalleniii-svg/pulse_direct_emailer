@@ -46,12 +46,14 @@ object SleepSignal {
         for (event in events) {
             val time = event.timestampMillis
             if (time > now || time <= p.getLong("time", 0L)) continue
+            if (event.confidence < 85 || event.motion > 0) p.edit().putLong("interrupt",time).apply()
             p.edit().putLong("previous_time", p.getLong("time", 0L))
                 .putInt("previous_confidence", p.getInt("confidence", -1))
                 .putLong("time", time).putInt("confidence", event.confidence)
                 .putInt("motion", event.motion).apply()
         }
     }
+    fun lastInterruption(c: Context): Long = if (allowed(c) && prefs(c).getBoolean("enabled", false)) prefs(c).getLong("interrupt",0L) else 0L
     fun read(c: Context): SleepSignalReading {
         if (!allowed(c) || !prefs(c).getBoolean("enabled", false))
             return SleepSignalReading(false, false, "Optional Android sleep classifier disabled.")

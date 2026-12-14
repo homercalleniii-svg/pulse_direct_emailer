@@ -9,7 +9,7 @@
         <EditText android:id="@+id/etSmtpHost" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SMTP Host (e.g., smtp.gmail.com)" android:inputType="text" android:layout_marginBottom="8dp" />
         <EditText android:id="@+id/etSmtpPort" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SMTP Port (465 SSL or 587 STARTTLS)" android:inputType="number" android:layout_marginBottom="8dp" />
         <CheckBox android:id="@+id/cbUseSsl" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Use SSL (port 465); uncheck for STARTTLS (port 587)" android:layout_marginBottom="8dp" />
-        <EditText android:id="@+id/etIntervalHours" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Fixed interval: 4 hours" android:inputType="number" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etIntervalHours" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Daily times (24-hour HH:mm, comma-separated)" android:inputType="text" android:layout_marginBottom="8dp" />
         <EditText android:id="@+id/etDevice" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Watch Name (e.g., Garmin Watch)" android:inputType="text" android:layout_marginBottom="8dp" />
         <EditText android:id="@+id/etFallbackBpm" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Manual fallback pulse (0 = disabled)" android:inputType="number" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnGrantHealth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant Health Connect (Heart Rate, SpO₂, Sleep &amp; Steps)" android:layout_marginBottom="8dp" />
@@ -18,9 +18,13 @@
         <Button android:id="@+id/btnSleepClassifier" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Optional: enable Android sleep classifier" />
         <Button android:id="@+id/btnDisableSleepClassifier" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Disable Android sleep classifier" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Google Play services uses device movement and light to estimate sleep. No typing content, microphone, location, or app names collected by Pulse." android:layout_marginBottom="8dp" />
-        <Button android:id="@+id/btnSaveSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save &amp; Schedule 2:01 / 6:01 / 10:01 AM and PM" android:layout_marginBottom="8dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Daily report times use the phone's local time. Example: 06:01, 10:01, 14:01." />
+        <CheckBox android:id="@+id/cbSleepAlerts" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Email after more than 1 hour of sustained high-likelihood sleep" />
+        <EditText android:id="@+id/etSleepThreshold" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Sleep likelihood threshold (80–95)" android:inputType="number" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sleep checks target every 15 minutes. One alert per qualifying evidence span; unknown or interrupted evidence resets it. Android can delay checks." />
+        <Button android:id="@+id/btnSaveSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save &amp; Schedule Reports / Alerts" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/btnSendNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Send Pulse Email Now (Direct SMTP)" android:layout_marginBottom="8dp" />
-        <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails &amp; Sleep Alerts" android:layout_marginBottom="8dp" />
         <TextView android:id="@+id/tvStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp" android:text="Status..." android:textSize="14sp"/>
     </LinearLayout>
 </ScrollView>

@@ -17,6 +17,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbUseSsl: CheckBox
     private lateinit var etDevice: EditText
     private lateinit var etIntervalHours: EditText
+    private lateinit var cbSleepAlerts: CheckBox
+    private lateinit var etSleepThreshold: EditText
     private lateinit var etFallbackBpm: EditText
     private lateinit var tvStatus: TextView
 
@@ -60,8 +62,11 @@ class MainActivity : AppCompatActivity() {
         etSmtpPort.setText(cfg.smtpPort.toString())
         cbUseSsl.isChecked = cfg.useSsl
         etDevice.setText(cfg.deviceLabel)
-        etIntervalHours.setText("4")
-        etIntervalHours.isEnabled = false
+        etIntervalHours.setText(PulseSchedule.timesText(this))
+        cbSleepAlerts = findViewById(R.id.cbSleepAlerts)
+        etSleepThreshold = findViewById(R.id.etSleepThreshold)
+        cbSleepAlerts.isChecked = SleepAlerts.enabled(this)
+        etSleepThreshold.setText(SleepAlerts.threshold(this).toString())
         etFallbackBpm.setText(cfg.fallbackBpm.toString())
         findViewById<Button>(R.id.btnGrantHealth).setOnClickListener { requestHealthConnectAccess() }
         findViewById<Button>(R.id.btnPhoneActivity).setOnClickListener {
@@ -77,13 +82,20 @@ class MainActivity : AppCompatActivity() {
             refreshStatus()
         }
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
+            val times = PulseSchedule.parseTimes(etIntervalHours.text.toString())
+            val threshold = etSleepThreshold.text.toString().toIntOrNull()
+            if (times == null) { etIntervalHours.error = "Enter 1–24 daily times in HH:mm, separated by commas"; return@setOnClickListener }
+            if (threshold == null || threshold !in 80..95) { etSleepThreshold.error = "Enter 80–95"; return@setOnClickListener }
             saveConfig()
+            PulseSchedule.setTimes(this,times)
             PulseSchedule.enable(this)
-            Toast.makeText(this, "Saved: daily at 2:01, 6:01 and 10:01 AM/PM.", Toast.LENGTH_SHORT).show()
+            SleepAlerts.configure(this,cbSleepAlerts.isChecked,threshold)
+            Toast.makeText(this, "Saved daily times and sleep alert settings.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
             saveConfig()
+            SleepAlerts.reset(this)
             val button = findViewById<Button>(R.id.btnSendNow)
             button.isEnabled = false
             lifecycleScope.launch {
@@ -96,7 +108,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnStopSchedule).setOnClickListener {
             PulseSchedule.disable(this)
-            Toast.makeText(this, "Scheduled emails stopped.", Toast.LENGTH_SHORT).show()
+            SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
+            cbSleepAlerts.isChecked = false
+            Toast.makeText(this, "Scheduled emails and sleep alerts stopped.", Toast.LENGTH_SHORT).show()
+            refreshStatus()
         }
         refreshStatus()
     }
@@ -133,7 +148,7 @@ class MainActivity : AppCompatActivity() {
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
-            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${summary.diagnostic}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
+            tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${summary.diagnostic}\n${SleepAlerts.status(this@MainActivity)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}"
         }
     }
 }

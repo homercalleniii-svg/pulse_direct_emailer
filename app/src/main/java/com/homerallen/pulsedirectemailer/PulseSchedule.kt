@@ -13,7 +13,16 @@ object PulseSchedule {
     private const val ACTION = "com.homerallen.pulsedirectemailer.SEND_SLOT"
     private const val EXTRA_SLOT = "slot"
     private const val TAG = "pulse_fixed_slot"
-    private val hours = listOf(2, 6, 10, 14, 18, 22)
+    const val DEFAULT_TIMES = "02:01, 06:01, 10:01, 14:01, 18:01, 22:01"
+    fun parseTimes(raw: String): List<java.time.LocalTime>? {
+        val pieces = raw.split(Regex("[,;\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (pieces.isEmpty() || pieces.size > 24 || pieces.any { !it.matches(Regex("(?:[01]?[0-9]|2[0-3]):[0-5][0-9]")) }) return null
+        return pieces.map { java.time.LocalTime.of(it.substringBefore(":").toInt(),it.substringAfter(":").toInt()) }.distinct().sorted()
+    }
+    fun timesText(c: Context) = prefs(c).getString("times",DEFAULT_TIMES) ?: DEFAULT_TIMES
+    fun setTimes(c: Context, times: List<java.time.LocalTime>) {
+        prefs(c).edit().putString("times",times.joinToString(", ")).apply()
+    }
     private fun prefs(context: Context) = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
     private fun alarm(context: Context) = context.getSystemService(AlarmManager::class.java)
     private fun intent(context: Context, slot: Long = 0L) =
@@ -34,14 +43,16 @@ object PulseSchedule {
     fun scheduleNext(context: Context) {
         if (!prefs(context).getBoolean("enabled", false)) return
         val now = ZonedDateTime.now()
+        val times = parseTimes(timesText(context)) ?: parseTimes(DEFAULT_TIMES)!!
         val next = (0L..1L).flatMap { offset ->
-            hours.map { h -> now.toLocalDate().plusDays(offset).atTime(h, 1).atZone(now.zone) }
-        }.first { it.isAfter(now) }
+            times.map { t -> now.toLocalDate().plusDays(offset).atTime(t).atZone(now.zone) }
+        }.filter { it.isAfter(now) }.minByOrNull { it.toInstant() } ?: return
         val slot = next.toInstant().toEpochMilli()
         alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot))
     }
     fun onReceive(context: Context, received: Intent) {
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
+        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_TIME_CHANGED || received.action == Intent.ACTION_TIMEZONE_CHANGED) SleepAlerts.reset(context)
         if (!prefs(context).getBoolean("enabled", false)) return
         if (received.action == ACTION) {
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)

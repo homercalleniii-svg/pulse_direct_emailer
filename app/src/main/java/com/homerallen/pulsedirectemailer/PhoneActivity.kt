@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 
-data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String)
+data class PhoneActivitySignal(val recentUnlock: Boolean, val inactiveFor90Minutes: Boolean, val note: String, val lastActivityWall: Long = 0L)
 object PhoneActivity {
     fun allowed(context: Context): Boolean {
         val ops = context.getSystemService(AppOpsManager::class.java)
@@ -44,7 +44,7 @@ object PhoneActivity {
                 recent -> "Recent unlocked phone interaction detected (proxy, not a physiological measurement)."
                 inactive -> "Phone inactive and locked for at least 90 minutes."
                 else -> "Phone activity does not establish current sleep/wake state."
-            })
+            }, maxOf(lastUnlock,lastScreenOn))
         } catch (ex: Exception) {
             PhoneActivitySignal(false, false, "Phone activity unavailable: ${ex.javaClass.simpleName}.")
         }

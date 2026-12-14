@@ -1,0 +1,78 @@
+package com.homerallen.pulsedirectemailer
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.work.*
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+object SleepAlerts {
+    private const val PREF = "pulse_sleep_alerts"
+    private const val WORK = "pulse_sleep_observations"
+    private fun prefs(c: Context) = c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+    fun enabled(c: Context) = prefs(c).getBoolean("enabled", false)
+    fun threshold(c: Context) = prefs(c).getInt("threshold", 85).coerceIn(80, 95)
+    fun configure(c: Context, enabled: Boolean, threshold: Int) {
+        val p = prefs(c)
+        if (enabled != enabled(c) || threshold != threshold(c)) reset(c)
+        p.edit().putBoolean("enabled", enabled).putInt("threshold", threshold.coerceIn(80,95)).apply()
+        val wm = WorkManager.getInstance(c)
+        if (enabled) wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SleepAlertWorker>(15, TimeUnit.MINUTES).build())
+        else wm.cancelUniqueWork(WORK)
+    }
+    @Synchronized fun reset(c: Context) {
+        prefs(c).edit().remove("start").remove("last").remove("last_wall").remove("sent")
+            .putLong("reset_at", System.currentTimeMillis()).apply()
+    }
+    @Synchronized fun record(c: Context, high: Boolean, interruptionWall: Long, queryStartedWall: Long): Episode {
+        if (!enabled(c)) return Episode()
+        val p = prefs(c)
+        if (p.getLong("reset_at",0) >= queryStartedWall) return Episode()
+        val now = SystemClock.elapsedRealtime()
+        val wall = System.currentTimeMillis()
+        val old = Episode(p.getLong("start",-1), p.getLong("last",-1), p.getBoolean("sent",false))
+        val lastWall = p.getLong("last_wall",0)
+        val discontinuity = old.last >= 0 && (lastWall <= 0 ||
+            abs((wall-lastWall)-(now-old.last)) > 120_000L)
+        val interruption = lastWall > 0 && interruptionWall > lastWall
+        val next = SleepEpisode.observe(old, now, high, discontinuity || interruption)
+        p.edit().putLong("start", next.start).putLong("last", next.last)
+            .putLong("last_wall", wall).putBoolean("sent", next.sent).apply()
+        return next
+    }
+    @Synchronized fun markSent(c: Context, episode: Episode) {
+        val p = prefs(c)
+        if (p.getLong("start",-1) == episode.start) p.edit().putBoolean("sent",true).apply()
+    }
+    fun status(c: Context): String {
+        if (!enabled(c)) return "Sleep alerts off."
+        val p = prefs(c)
+        val e = Episode(p.getLong("start",-1),p.getLong("last",-1),p.getBoolean("sent",false))
+        val gap = SystemClock.elapsedRealtime()-e.last
+        return if (e.start < 0 || gap !in 0..SleepEpisode.MAX_GAP) "Waiting for sustained high-likelihood sleep."
+        else "Observed high-likelihood span: ${SleepEpisode.durationText(e.duration)}" +
+            if (e.sent) " (alert sent)." else " (alert not sent)."
+    }
+}
+class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,params) {
+    override suspend fun doWork(): Result {
+        val c = applicationContext
+        if (!SleepAlerts.enabled(c)) return Result.success()
+        val started = System.currentTimeMillis()
+        val summary = HealthSummaryReader.getHourlySummary(c)
+        val awake = summary.likelihood.awakePercent
+        val high = awake != null && 100-awake >= SleepAlerts.threshold(c)
+        val phone = PhoneActivity.read(c)
+        val interruption = maxOf(phone.lastActivityWall, SleepSignal.lastInterruption(c))
+        val episode = SleepAlerts.record(c, high && !phone.recentUnlock, interruption, started)
+        if (episode.due && SleepAlerts.enabled(c)) {
+            val cfg = MailPrefs.load(c)
+            if (cfg.senderEmail.isNotBlank() && cfg.recipientEmail.isNotBlank() && cfg.appPassword.isNotBlank()) {
+                if (PulseEmailWorker.sendReport(c,summary,episode.duration)) SleepAlerts.markSent(c,episode)
+            }
+        }
+        // An unavailable network does not stop observations. Retry alert only on a later qualifying observation.
+        return Result.success()
+    }
+}
