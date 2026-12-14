@@ -33,7 +33,7 @@ object SnapshotShare {
         c.drawRoundRect(MARGIN.toFloat(),80f,(WIDTH-MARGIN).toFloat(),94f,7f,7f,paint)
         fun draw(l:StaticLayout,y:Float){c.save();c.translate(MARGIN.toFloat(),y);l.draw(c);c.restore()}
         draw(layout("PULSE",52f,true,"#82D4DB"),145f)
-        draw(layout("My wellness snapshot",66f,true),238f)
+        draw(layout(if(snapshot.synthetic)"LAB • Synthetic snapshot" else "My wellness snapshot",if(snapshot.synthetic)48f else 66f,true),238f)
         draw(layout(snapshot.date,33f,false,"#B2CBD0"),338f)
         var y=445f
         if(blocks.isEmpty())draw(layout("A moment to check in.",52f,true),y)

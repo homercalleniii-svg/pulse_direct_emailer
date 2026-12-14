@@ -1,2 +1,2 @@
 package com.homerallen.pulsedirectemailer
-object BuildInfo { const val VERSION = "3.2" }
+object BuildInfo { const val VERSION = "3.3" }

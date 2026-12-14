@@ -237,6 +237,7 @@ class MainActivity : AppCompatActivity() {
         syncWeightDay()
         findViewById<Button>(R.id.btnEditStatus).setOnClickListener{showStatusEditor()}
         findViewById<Button>(R.id.btnShareSnapshot).setOnClickListener{showSnapshotPicker()}
+        findViewById<Button>(R.id.btnLab).setOnClickListener{showLab()}
         findViewById<Button>(R.id.btnEditNotes).setOnClickListener{showAddNote()}
         findViewById<Button>(R.id.btnViewJournal).setOnClickListener{showJournal()}
         findViewById<Button>(R.id.btnArchiveJournal).setOnClickListener{androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stop sharing all notes?").setMessage("Notes stay in your local journal but are omitted from future reports.").setNegativeButton("Cancel",null).setPositiveButton("Archive"){_,_->if(JournalStore.archiveAll(this)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Journal could not be updated",Toast.LENGTH_SHORT).show()}.show()}
@@ -259,6 +260,41 @@ class MainActivity : AppCompatActivity() {
         toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
         refreshDaily()
         if(prompt&&!DailyRules.fresh(DailyLog.checkIn(this),System.currentTimeMillis()))showCheckIn()
+    }
+    private fun showLab(){
+        val options=arrayOf("Run offline self-checks","Synthetic scenario / email preview","Preview synthetic share card","Live SMTP To / CC / BCC test","Live device acceptance checklist")
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Pulse Lab").setItems(options){_,i->
+            when(i){
+                0->{val now=java.time.Instant.now();val results=LabRules.run(now,java.time.ZoneId.systemDefault());androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Offline checks: ${results.count{it.passed}}/${results.size}").setMessage(results.joinToString("\n"){(if(it.passed)"PASS " else "FAIL ")+it.name}).setPositiveButton("Done",null).show()}
+                1->showLabScenarios()
+                2->{val now=java.time.Instant.now();val zone=java.time.ZoneId.systemDefault();val r=LabRules.report(LabScenario.RESTED,now,zone);showSnapshotPreview(SnapshotRules.create(r,SnapshotField.entries.toSet(),now,zone).copy(synthetic=true))}
+                3->showLabSmtp()
+                4->androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Device acceptance — manual").setMessage("1. Review Health Connect and Bluetooth permissions.\n2. Open Garmin Connect and confirm fresh readings.\n3. Create, edit and delete a test journal entry and dated weight.\n4. Review and share a synthetic card.\n5. Send a LAB email and check each inbox.\n6. Confirm alarm timing, restart and background behavior.\n7. Test encrypted settings export/restore on a spare device.\n8. Review font scaling, dark mode and screen reader.\nUse a spare device or Android test profile for real storage changes. No checks are marked passed automatically.").setPositiveButton("Close",null).show()
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun showLabScenarios(){
+        val scenarios=LabScenario.entries
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Synthetic data — no writes or sends").setItems(scenarios.map{it.title}.toTypedArray()){_,i->
+            val now=java.time.Instant.now();val r=LabRules.report(scenarios[i],now,java.time.ZoneId.systemDefault())
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("LAB · "+scenarios[i].title).setMessage(if(r.hasContent)"Subject: "+r.subject+"\n\n"+r.body else "No reportable fields. Email would be skipped.").setPositiveButton("Done",null).show()
+        }.setNegativeButton("Close",null).show()
+    }
+    private var labSending=false
+    private fun showLabSmtp(){
+        if(labSending){Toast.makeText(this,"LAB email already in progress",Toast.LENGTH_SHORT).show();return}
+        val cfg=MailPrefs.load(this)
+        val plan=RecipientRules.plan(cfg.recipientEmail,cfg.ccEmail,cfg.bccEmail)
+        if(plan==null||!MailPrefs.validConnection(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,cfg.smtpHost,cfg.smtpPort)){Toast.makeText(this,"Save valid email settings first",Toast.LENGTH_LONG).show();return}
+        val names="To: "+plan.to.joinToString(", "){it.address}+"\nCC: "+plan.cc.joinToString(", "){it.address}+"\nBCC: "+plan.bcc.joinToString(", "){it.address}
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Send real LAB test email?").setMessage(names+"\n\n"+LabRules.SMTP_BODY).setNegativeButton("Cancel",null).setPositiveButton("Send test"){_,_->
+            if(!labSending){labSending=true;lifecycleScope.launch{
+                try{
+                    val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){SmtpMailer.sendEmail(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,LabRules.SMTP_SUBJECT,LabRules.SMTP_BODY,cfg.bccEmail,cfg.ccEmail)}
+                    androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("LAB delivery result").setMessage(result.label()+"\nServer acceptance is not inbox delivery.").setPositiveButton("Done",null).show()
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("LAB delivery failed").setMessage(e.javaClass.simpleName).setPositiveButton("Done",null).show()}finally{labSending=false}
+            }}
+        }.show()
     }
     private fun showSnapshotPicker(){
         val now=java.time.Instant.now();val zone=java.time.ZoneId.systemDefault()

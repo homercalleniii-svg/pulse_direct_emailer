@@ -26,13 +26,15 @@ object SleepSignal {
     fun enable(c: Context, result: (Boolean) -> Unit = {}) {
         if (!allowed(c)) { result(false); return }
         prefs(c).edit().putBoolean("enabled", true).apply()
-        ActivityRecognition.getClient(c).requestSleepSegmentUpdates(pending(c), SleepSegmentRequest.getDefaultSleepSegmentRequest())
-            .addOnSuccessListener { result(true) }
-            .addOnFailureListener { prefs(c).edit().putBoolean("enabled", false).apply(); result(false) }
+        try {
+            ActivityRecognition.getClient(c).requestSleepSegmentUpdates(pending(c), SleepSegmentRequest.getDefaultSleepSegmentRequest())
+                .addOnSuccessListener { result(true) }
+                .addOnFailureListener { prefs(c).edit().putBoolean("enabled", false).apply(); result(false) }
+        } catch(_:SecurityException){prefs(c).edit().putBoolean("enabled",false).apply();result(false)}
     }
     fun disable(c: Context) {
         prefs(c).edit().clear().apply()
-        ActivityRecognition.getClient(c).removeSleepSegmentUpdates(pending(c))
+        try { ActivityRecognition.getClient(c).removeSleepSegmentUpdates(pending(c)) } catch(_:SecurityException) { /* Permission revoked: local classifier already disabled. */ }
     }
     fun restore(c: Context) {
         if (allowed(c) && prefs(c).getBoolean("enabled", false)) enable(c)
