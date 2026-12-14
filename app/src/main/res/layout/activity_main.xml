@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:padding="20dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Pulse Direct Emailer (No Apps Script)" android:textSize="22sp" android:textStyle="bold" android:layout_marginBottom="14dp" />
+        <EditText android:id="@+id/etSenderEmail" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Sender Email" android:inputType="textEmailAddress" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etAppPassword" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="16-Char App Password (no spaces)" android:inputType="textPassword" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etRecipient" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Recipient Email" android:inputType="textEmailAddress" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etSmtpHost" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SMTP Host (e.g., smtp.gmail.com)" android:inputType="text" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etSmtpPort" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SMTP Port (465 SSL or 587 STARTTLS)" android:inputType="number" android:layout_marginBottom="8dp" />
+        <CheckBox android:id="@+id/cbUseSsl" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Use SSL (port 465); uncheck for STARTTLS (port 587)" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etIntervalHours" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Send Interval in Hours (e.g., 1 or 3)" android:inputType="number" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etDevice" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Watch Name (e.g., Garmin Watch)" android:inputType="text" android:layout_marginBottom="8dp" />
+        <EditText android:id="@+id/etFallbackBpm" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Manual fallback pulse (0 = disabled)" android:inputType="number" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnGrantHealth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Grant Health Connect (Heart Rate &amp; Sleep)" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnSaveSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Save &amp; Schedule Interval" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnSendNow" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Send Pulse Email Now (Direct SMTP)" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/btnStopSchedule" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Stop Scheduled Emails" android:layout_marginBottom="8dp" />
+        <TextView android:id="@+id/tvStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp" android:text="Status..." android:textSize="14sp"/>
+    </LinearLayout>
+</ScrollView>

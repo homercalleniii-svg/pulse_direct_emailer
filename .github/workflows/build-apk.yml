@@ -1,46 +1,43 @@
 name: Build Direct-SMTP Pulse APK
-
 on:
   workflow_dispatch:
   push:
-    branches: [ "**" ]
-
+    branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Unpack ZIP and apply build fixes
-        run: |
-          unzip -o Pulse_Direct_Emailer_APK_No_AppsScript.zip -d build_src
-          printf "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2048m\n" > build_src/gradle.properties
-          python3 -c '
-          p = "build_src/app/build.gradle.kts"
-          s = open(p).read()
-          if "lifecycle-runtime-ktx" not in s:
-              s = s.replace("dependencies {\n", "dependencies {\n    implementation(\"androidx.lifecycle:lifecycle-runtime-ktx:2.8.6\")\n")
-              open(p, "w").write(s)
-          '
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-
-      - name: Setup Gradle 8.9
-        uses: gradle/actions/setup-gradle@v6
+          java-version: '17'
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-
-      - name: Build Debug APK
-        working-directory: build_src
-        run: gradle assembleDebug --no-daemon
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+          gradle-version: '8.9'
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug --stacktrace
+      - name: Verify signed APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.0.apk
+          cd dist
+          sha256sum Pulse-Direct-Emailer-1.0.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
         with:
           name: PulseDirectEmailer-debug-apk
-          path: build_src/app/build/outputs/apk/debug/*.apk
+          path: dist/
+          if-no-files-found: error
