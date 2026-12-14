@@ -18,7 +18,7 @@ object EmailHud {
         val sustained=wakeStatus.startsWith("Sustained wake (est.)")
         val status=when{duration!=null->"Sleep alert $duration est.";sustained->"Sustained wake est.";else->state}
         val r=s.recovery
-        val subject="1 PULSE"
+        val subject="1 pulse"
         val latest=s.latestHeart?.let{"Latest: ${it.value.toInt()} bpm"}
         val peak=s.peakHeart?.let{"Peak: $it bpm"}
         val missing=BriefingRules.missing(s,now.toEpochMilli())
@@ -39,7 +39,7 @@ object EmailHud {
         val heart=listOfNotNull(pulse?.let{"Heart rate: $it$pulseFlag • 60-min mean"},latest,peak,if(s.sampleCount>0)"${s.sampleCount} HR samples" else null).joinToString(" | ").ifEmpty{"Heart rate: awaiting readings"}
         val data="$quality"+(if(minutes>0)" • $minutes/60 min observed" else "")
         val body=listOf(
-            "PULSE / BRIEFING • ${stamp(now,zone)} • $kind$timing",
+            "Homer • PULSE / BRIEFING • ${stamp(now,zone)} • $kind$timing",
             heart,
             sleep,
             "State: $state$wake"+(duration?.let{" • Sleep alert $it est."}?:""),

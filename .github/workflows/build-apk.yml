@@ -65,11 +65,11 @@ jobs:
       - name: Verify signed APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.23.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pulse-Direct-Emailer-1.24.apk
           echo "Signing mode: ${{ steps.signing.outputs.mode }}" > dist/SIGNING.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.23.apk | tee -a dist/SIGNING.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/Pulse-Direct-Emailer-1.24.apk | tee -a dist/SIGNING.txt
           cd dist
-          sha256sum Pulse-Direct-Emailer-1.23.apk > SHA256SUMS.txt
+          sha256sum Pulse-Direct-Emailer-1.24.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: PulseDirectEmailer-debug-apk
