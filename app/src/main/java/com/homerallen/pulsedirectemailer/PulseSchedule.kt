@@ -12,10 +12,10 @@ object PulseSchedule {
     private const val PREF = "pulse_fixed_schedule"
     private const val ACTION = "com.homerallen.pulsedirectemailer.SEND_SLOT"
     private const val EXTRA_SLOT = "slot"
+    private const val EXTRA_GENERATION = "generation"
     private const val TAG = "pulse_fixed_slot"
-    const val MAX_LATENESS_MS = 60*60_000L
-    fun isCurrent(c: Context,slot: Long,generation: Long): Boolean = prefs(c).getBoolean("enabled",false) &&
-        generation == prefs(c).getLong("generation",0L) && slot > 0L && System.currentTimeMillis()-slot in 0L..MAX_LATENESS_MS
+    const val MAX_LATENESS_MS = ScheduleRules.MAX_LATENESS_MS
+    fun isCurrent(c: Context,slot: Long,generation: Long): Boolean = ScheduleRules.current(prefs(c).getBoolean("enabled",false),slot,generation,prefs(c).getLong("generation",0L),System.currentTimeMillis())
     private fun invalidate(c: Context) {
         val p = prefs(c)
         p.edit().putLong("generation",p.getLong("generation",0L)+1).apply()
@@ -33,9 +33,9 @@ object PulseSchedule {
     }
     private fun prefs(context: Context) = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
     private fun alarm(context: Context) = context.getSystemService(AlarmManager::class.java)
-    private fun intent(context: Context, slot: Long = 0L) =
+    private fun intent(context: Context, slot: Long = 0L, generation: Long = -1L) =
         PendingIntent.getBroadcast(context, 401, Intent(context, PulseScheduleReceiver::class.java)
-            .setAction(ACTION).putExtra(EXTRA_SLOT, slot),
+            .setAction(ACTION).putExtra(EXTRA_SLOT, slot).putExtra(EXTRA_GENERATION,generation),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     fun enable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
@@ -54,11 +54,9 @@ object PulseSchedule {
         if (!prefs(context).getBoolean("enabled", false)) return
         val now = ZonedDateTime.now()
         val times = parseTimes(timesText(context)) ?: parseTimes(DEFAULT_TIMES)!!
-        val next = (0L..1L).flatMap { offset ->
-            times.map { t -> now.toLocalDate().plusDays(offset).atTime(t).atZone(now.zone) }
-        }.filter { it.isAfter(now) }.minByOrNull { it.toInstant() } ?: return
+        val next = ScheduleRules.next(now,times) ?: return
         val slot = next.toInstant().toEpochMilli()
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot))
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, slot, intent(context, slot,prefs(context).getLong("generation",0L)))
     }
     fun onReceive(context: Context, received: Intent) {
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
@@ -69,7 +67,7 @@ object PulseSchedule {
         if (!prefs(context).getBoolean("enabled", false)) return
         if (received.action == ACTION) {
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)
-            val generation = prefs(context).getLong("generation",0L)
+            val generation = received.getLongExtra(EXTRA_GENERATION,-1L)
             if (isCurrent(context,slot,generation)) {
                 val request = OneTimeWorkRequestBuilder<PulseEmailWorker>()
                     .addTag(TAG)

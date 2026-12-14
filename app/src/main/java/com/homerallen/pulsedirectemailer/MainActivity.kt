@@ -169,7 +169,11 @@ class MainActivity : AppCompatActivity() {
             val threshold = etSleepThreshold.text.toString().toIntOrNull()
             if (times == null) { etIntervalHours.error = "Enter 1–24 daily times in HH:mm, separated by commas"; return@setOnClickListener }
             if (threshold == null || threshold !in 80..95) { etSleepThreshold.error = "Enter 80–95"; return@setOnClickListener }
-            if (!saveConfig()) return@setOnClickListener
+            // Stop old scheduled work before switching credentials or times.
+            if (validFormPort() == null) return@setOnClickListener
+            PulseSchedule.disable(this)
+            SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
+            if (!saveConfig()) { refreshStatus(); return@setOnClickListener }
             PulseSchedule.setTimes(this,times)
             PulseSchedule.enable(this)
             SleepAlerts.configure(this,cbSleepAlerts.isChecked,threshold)
@@ -177,6 +181,14 @@ class MainActivity : AppCompatActivity() {
             refreshStatus()
         }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
+            val port = validFormPort() ?: return@setOnClickListener
+            val active = MailPrefs.load(this)
+            val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.appPassword != etAppPassword.text.toString().replace(" ","").trim() || active.smtpHost != etSmtpHost.text.toString().trim() || active.smtpPort != port || active.useSsl != cbUseSsl.isChecked
+            if (changed) {
+                PulseSchedule.disable(this)
+                SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
+                Toast.makeText(this,"Email settings changed; save & schedule to resume automatic reports.",Toast.LENGTH_LONG).show()
+            }
             if (!saveConfig()) return@setOnClickListener
             SleepAlerts.reset(this)
             val button = findViewById<Button>(R.id.btnSendNow)

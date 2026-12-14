@@ -41,7 +41,14 @@ object SleepAlerts {
             .putLong("last_wall", wall).putBoolean("sent", next.sent).apply()
         return next
     }
-    @Synchronized fun isCurrent(c: Context,episode: Episode): Boolean = enabled(c) && prefs(c).getLong("start",-1) == episode.start && !prefs(c).getBoolean("sent",false)
+    @Synchronized fun isCurrent(c: Context,episode: Episode): Boolean {
+        val p = prefs(c)
+        val lastWall = p.getLong("last_wall",0L)
+        val phone = PhoneActivity.read(c)
+        return enabled(c) && p.getLong("start",-1) == episode.start && !p.getBoolean("sent",false) &&
+            SystemClock.elapsedRealtime()-episode.last in 0L..SleepEpisode.MAX_GAP && !phone.interactiveUnlocked && !phone.recentUnlock &&
+            maxOf(phone.lastActivityWall,SleepSignal.lastInterruption(c)) <= lastWall
+    }
     @Synchronized fun markSent(c: Context, episode: Episode) {
         val p = prefs(c)
         if (p.getLong("start",-1) == episode.start) p.edit().putBoolean("sent",true).apply()

@@ -24,6 +24,8 @@ object StateFusion {
     fun likelihood(e: StateEvidence): Likelihood {
         if (e.manual) return Likelihood(95, "Direct manual interaction")
         if (e.reportedStage == "conflicting") return Likelihood(null,"Conflicting wearable stages")
+        if (e.sleepClassifierHigh && e.sleepClassifierLow || e.inactivePhone && (e.interactiveUnlocked || e.recentUnlock))
+            return Likelihood(null,"Conflicting sensor flags")
         val wa = e.reportedStage.startsWith("awake")
         val ws = e.reportedStage.startsWith("asleep")
         val active = e.recentUnlock || e.recentSteps
@@ -47,21 +49,14 @@ object StateFusion {
         return Likelihood(null, "Insufficient evidence")
     }
     fun evaluate(e: StateEvidence): String {
+        val result = likelihood(e)
+        val score = result.awakePercent ?: return if (result.reason.startsWith("Conflicting") || result.reason.contains("conflicts")) "unknown — conflicting signals" else "unknown"
         if (e.manual) return "awake — detected"
-        if (e.reportedStage == "conflicting") return "unknown — conflicting signals"
-        val active = e.recentUnlock || e.recentSteps
-        val stageAwake = e.reportedStage.startsWith("awake")
-        val stageAsleep = e.reportedStage.startsWith("asleep")
-        if (stageAsleep && (active || e.sleepClassifierLow || e.phoneMotion || e.interactiveUnlocked)) return "unknown — conflicting signals"
-        if (stageAwake && e.sleepClassifierHigh && !active) return "unknown — conflicting signals"
-        if (stageAsleep) return "asleep — wearable reported"
-        if (stageAwake) return "awake — wearable reported"
-        if ((active || e.phoneMotion || e.interactiveUnlocked) && e.sleepClassifierHigh) return "unknown — conflicting signals"
-        if (e.recentUnlock) return "awake — detected"
-        if (e.recentSteps) return "awake — estimated"
-        if (e.sleepClassifierHigh && e.inactivePhone && e.lowerRecentPulse) return "asleep — estimated"
-        if (e.sleepClassifierHigh && e.inactivePhone) return "asleep — estimated"
-        if (e.sleepClassifierLow && !e.inactivePhone || e.phoneMotion || e.interactiveUnlocked) return "awake — estimated"
-        return "unknown"
+        if (score > 50) return when {
+            e.reportedStage.startsWith("awake") -> "awake — wearable reported"
+            e.recentUnlock -> "awake — detected"
+            else -> "awake — estimated"
+        }
+        return if (e.reportedStage.startsWith("asleep")) "asleep — wearable reported" else "asleep — estimated"
     }
 }
