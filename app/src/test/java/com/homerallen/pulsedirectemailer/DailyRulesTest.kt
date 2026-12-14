@@ -16,10 +16,10 @@ class DailyRulesTest {
     @Test fun futureCheckIn(){assertFalse(DailyRules.fresh(c.copy(time=now+1),now))}
     @Test fun expires(){assertFalse(DailyRules.fresh(c,now+DailyRules.MAX_CHECKIN_MS))}
     @Test fun freshSubjectiveFallback(){val r=DailyRules.blend(null,c,now)!!;assertNotNull(r.energy);assertTrue(r.evidence.startsWith("Low confidence"))}
-    @Test fun blendSensor(){val r=DailyRules.blend(RecoverySnapshot(energy=40),c,now)!!;assertTrue(r.energy!!>40);assertTrue(r.energy!!<DailyRules.subjective(c)!!)}
+    @Test fun blendSensor(){val r=DailyRules.blend(RecoverySnapshot(energy=40,asOf=now),c,now)!!;assertTrue(r.energy!!>40);assertTrue(r.energy!!<DailyRules.subjective(c)!!)}
     @Test fun staleDoesNotChangeSensor(){val r=RecoverySnapshot(energy=40);assertEquals(r,DailyRules.blend(r,c,now+DailyRules.MAX_CHECKIN_MS))}
-    @Test fun noForecastReuse(){assertNull(DailyRules.blend(RecoverySnapshot(energy=40,lowEtaMinutes=90),c,now)!!.lowEtaMinutes)}
+    @Test fun noForecastReuse(){assertNull(DailyRules.blend(RecoverySnapshot(energy=40,lowEtaMinutes=90,asOf=now),c,now)!!.lowEtaMinutes)}
     @Test fun sleepinessChangesEstimate(){assertTrue(DailyRules.subjective(c)!!>DailyRules.subjective(c.copy(sleepiness=10))!!)}
-    @Test fun emailWeightFourthLine(){val s=PulseSummary(89,1,"awake","watch","none","mean","",likelihood=Likelihood(99,"test"));val r=EmailHud.render(s,"2.0","Manual",Instant.ofEpochMilli(now),zone,"",dailyWeight=DailyWeight(150.0,"2026-12-14"));assertEquals(4,r.body.lines().size);assertEquals("Weight: 150.0 lbs",r.body.lines().last())}
-    @Test fun oldWeightOmitted(){val s=PulseSummary(89,1,"awake","watch","none","mean","");val r=EmailHud.render(s,"2.0","Manual",Instant.ofEpochMilli(now),zone,"",dailyWeight=DailyWeight(150.0,"2026-12-13"));assertEquals(3,r.body.lines().size)}
+    @Test fun emailWeightFourthLine(){val s=PulseSummary(89,1,"awake","watch",Instant.ofEpochMilli(now).toString(),"mean","",likelihood=Likelihood(99,"test"),stateObservedWall=now);val r=EmailHud.render(s,"2.0","Manual",Instant.ofEpochMilli(now),zone,"",dailyWeight=DailyWeight(150.0,"2026-12-14"));assertEquals(3,r.body.lines().size);assertEquals("Weight: 150.0 lbs",r.body.lines().last())}
+    @Test fun oldWeightOmitted(){val s=PulseSummary(89,1,"awake","watch","none","mean","");val r=EmailHud.render(s,"2.0","Manual",Instant.ofEpochMilli(now),zone,"",dailyWeight=DailyWeight(150.0,"2026-12-13"));assertEquals("",r.body)}
 }
