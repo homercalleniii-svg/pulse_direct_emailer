@@ -200,12 +200,16 @@ class MainActivity : AppCompatActivity() {
             val port = validFormPort() ?: return@setOnClickListener
             val active = MailPrefs.load(this)
             val changed = active.senderEmail != etSenderEmail.text.toString().trim() || active.recipientEmail != etRecipient.text.toString().trim() || active.bccEmail != RecipientRules.normalizedBcc(etBcc.text.toString()) || active.appPassword != etAppPassword.text.toString().replace(" ","").trim()
-            if (changed) {
+            val resumeSchedule=changed&&PulseSchedule.enabled(this)
+            val resumeAlerts=changed&&SleepAlerts.enabled(this)
+            val priorThreshold=SleepAlerts.threshold(this)
+            if(changed){
                 PulseSchedule.disable(this)
-                SleepAlerts.configure(this,false,SleepAlerts.threshold(this))
-                Toast.makeText(this,"Email settings changed; save & schedule to resume automatic reports.",Toast.LENGTH_LONG).show()
+                SleepAlerts.configure(this,false,priorThreshold)
             }
-            if (!saveConfig()) return@setOnClickListener
+            if (!saveConfig()) {refreshStatus();return@setOnClickListener}
+            if(resumeSchedule)PulseSchedule.enable(this)
+            if(resumeAlerts)SleepAlerts.configure(this,true,priorThreshold)
             SleepAlerts.reset(this)
             val status=ManualGarminBriefing.start(this)
             Toast.makeText(this,status,Toast.LENGTH_LONG).show()

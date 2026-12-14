@@ -51,14 +51,14 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
                 return false
             }
             return try {
-                withContext(Dispatchers.IO) {
-                    if (!guard()) return@withContext false
+                val delivery=withContext(Dispatchers.IO) {
+                    if (!guard()) return@withContext null
                     SmtpMailer.sendEmail(cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body, cfg.bccEmail)
-                    true
-                }.also { if (!it) return false }
-                Operations.recordSend(context,kind,"SMTP accepted",true)
-                MailPrefs.setLastStatus(context, "Emailed $pulse ($state) at $nowStr")
-                true
+                }?:return false
+                Operations.recordSend(context,kind,delivery.label(),delivery.complete)
+                MailPrefs.setLastStatus(context, "${delivery.label()} at $nowStr")
+                // Partial acceptance is terminal for this attempt to avoid duplicate copies.
+                delivery.anyAccepted
             } catch (ex: CancellationException) { throw ex }
               catch (ex: Exception) {
                 Operations.recordSend(context,kind,"SMTP failed: ${ex.javaClass.simpleName}",false)
