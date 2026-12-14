@@ -19,11 +19,12 @@ object DailyRules {
     }
     fun blend(r:RecoverySnapshot?,c:EnergyCheckIn?,now:Long):RecoverySnapshot? {
         if(!fresh(c,now))return r
+        val usable=r?.takeIf{it.energy!=null&&it.asOf>0&&now-it.asOf in 0L until BriefingRules.FRESH_MS}
         val check=c!!
         val reported=subjective(check)?:return r
         val hours=(now-check.time)/3600000.0
         val adjusted=(reported-hours*(3.0+check.strain/10.0)).coerceIn(0.0,100.0)
-        val base=r?:RecoverySnapshot(asOf=now)
+        val base=usable?:RecoverySnapshot(asOf=now)
         val sensor=base.energy
         val weight=0.5*(1-(now-check.time).toDouble()/MAX_CHECKIN_MS)
         val value=if(sensor==null)adjusted.roundToInt() else (sensor*(1-weight)+adjusted*weight).roundToInt()

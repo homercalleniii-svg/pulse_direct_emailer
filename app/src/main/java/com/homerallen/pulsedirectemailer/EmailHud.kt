@@ -3,7 +3,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 data class PollStats(val elapsedMs:Long,val attempts:Int,val queryTimeouts:Int,val missing:List<String>)
-data class HudReport(val subject:String,val body:String)
+data class HudReport(val subject:String,val body:String){val hasContent:Boolean get()=body.isNotBlank()}
 object EmailHud {
     // Qualitative input-evidence confidence, not a calibrated accuracy probability.
     fun energyConfidence(r:RecoverySnapshot?):String {
@@ -14,16 +14,22 @@ object EmailHud {
     }
     @Suppress("UNUSED_PARAMETER")
     fun render(s:PulseSummary,version:String,kind:String,now:Instant,zone:ZoneId,wakeStatus:String,
-        scheduledSlot:Long?=null,sleepDurationMs:Long?=null,lab:Boolean=false,dailyWeight:DailyWeight?=null):HudReport {
-        val pulse=s.avgBpm?.takeIf{it in 1..300}?.let{"$it bpm"+s.pulseCoverage?.qualifier.orEmpty()}?:"awaiting reading"
-        val awake=s.likelihood.awakePercent?.takeIf{it in 0..100&&it!=50}
-        val state=awake?.let{"${it>50} (${if(it>50)it else 100-it}% est.)"}?:"unknown"
+        scheduledSlot:Long?=null,sleepDurationMs:Long?=null,lab:Boolean=false,dailyWeight:DailyWeight?=null,currentStatus:String?=null):HudReport {
+        val wall=now.toEpochMilli()
+        val pulseTime=s.latestHeart?.time?:runCatching{Instant.parse(s.latestSampleIso).toEpochMilli()}.getOrNull()
+        val pulse=s.avgBpm?.takeIf{it in 1..300&&s.pulseCoverage?.fresh!=false&&BriefingRules.fresh(pulseTime,wall)}?.let{"$it bpm"+s.pulseCoverage?.qualifier.orEmpty()}
+        val awake=s.likelihood.awakePercent?.takeIf{it in 0..100&&it!=50&&BriefingRules.fresh(s.stateObservedWall,wall)}
+        val state=awake?.let{"${it>50} (${if(it>50)it else 100-it}% est.)"}
         val r=s.recovery
-        val energy=r?.energy?.takeIf{it in 0..100}
-        return HudReport("1 pulse",listOf(
-            "Pulse: $pulse",
-            "Awake: $state",
-            if(energy!=null)"Energy Level (est. ${energyConfidence(r)} confidence): $energy/100" else "Energy Level: awaiting data"
-        ).plus(listOfNotNull(DailyRules.today(dailyWeight,now.toEpochMilli(),zone)?.let{ "Weight: "+String.format(java.util.Locale.US,"%.1f",it.pounds)+" lbs" })).joinToString("\n"))
+        val energy=r?.energy?.takeIf{it in 0..100&&BriefingRules.fresh(r.asOf,wall)}
+        val weight=DailyRules.today(dailyWeight,wall,zone)
+        val status=currentStatus?.let{ManualStatusRules.normalize(it)}?.takeIf{it.isNotEmpty()}
+        return HudReport("1 pulse",listOfNotNull(
+            pulse?.let{"Pulse: $it"},
+            state?.let{"Awake: $it"},
+            energy?.let{"Energy Level (est. ${energyConfidence(r)} confidence): $it/100"},
+            weight?.let{"Weight: "+String.format(java.util.Locale.US,"%.1f",it.pounds)+" lbs"},
+            status?.let{"Status: $it"}
+        ).joinToString("\n"))
     }
 }

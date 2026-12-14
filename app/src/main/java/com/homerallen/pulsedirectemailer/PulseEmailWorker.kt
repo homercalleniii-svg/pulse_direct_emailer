@@ -44,7 +44,12 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             val state=observed.likelihood.label()
             MetricHistory.logSummary(context,observed,"$kind report")
             val hud=EmailHud.render(observed,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,observed),
-                scheduledSlot,sleepDurationMs,false,DailyLog.weight(context,now.toEpochMilli(),zone))
+                scheduledSlot,sleepDurationMs,false,DailyLog.weight(context,now.toEpochMilli(),zone),DailyLog.status(context))
+            if(!hud.hasContent){
+                Operations.recordSend(context,kind,"Skipped: no reportable fields",false)
+                MailPrefs.setLastStatus(context,"Skipped: no reportable fields.")
+                return false
+            }
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false

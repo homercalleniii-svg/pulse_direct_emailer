@@ -21,6 +21,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvOperations: TextView
     private var operationsJob: kotlinx.coroutines.Job? = null
+    private var refreshJob: kotlinx.coroutines.Job? = null
+    private var displayedWeightDay: String? = null
 
     private val requestHealthPermissions = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -221,11 +223,15 @@ class MainActivity : AppCompatActivity() {
     private fun setupDailyDashboard(prompt:Boolean) {
         val field=findViewById<EditText>(R.id.etDailyWeight)
         field.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-        DailyLog.weight(this)?.let{field.setText(it.pounds.toString())}
+        syncWeightDay()
+        findViewById<Button>(R.id.btnEditStatus).setOnClickListener{showStatusEditor()}
+        findViewById<Button>(R.id.btnClearStatus).setOnClickListener{if(DailyLog.applyStatus(this,"")){refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear status",Toast.LENGTH_SHORT).show()}
+        findViewById<Button>(R.id.btnClearWeight).setOnClickListener{if(DailyLog.clearWeight(this)){field.text.clear();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear weight",Toast.LENGTH_SHORT).show()}
         findViewById<Button>(R.id.btnSaveWeight).setOnClickListener {
+            if(syncWeightDay()){field.error="New day: enter today’s measured weight";return@setOnClickListener}
             val value=DailyRules.weight(field.text.toString())
             if(value==null){field.error="Enter weight in pounds (40–1000)";return@setOnClickListener}
-            if(DailyLog.saveWeight(this,value)){Toast.makeText(this,"Today's weight saved",Toast.LENGTH_SHORT).show();refreshDaily()}else field.error="Could not save"
+            if(DailyLog.saveWeight(this,value)){Toast.makeText(this,"Today's weight saved",Toast.LENGTH_SHORT).show();refreshDaily();refreshStatus()}else field.error="Could not save"
         }
         findViewById<Button>(R.id.btnWeightHistory).setOnClickListener {
             val entries=DailyLog.weights(this).take(30)
@@ -241,7 +247,38 @@ class MainActivity : AppCompatActivity() {
         refreshDaily()
         if(prompt)showCheckIn()
     }
+    private fun syncWeightDay():Boolean {
+        val today=DailyRules.day(System.currentTimeMillis(),java.time.ZoneId.systemDefault())
+        if(displayedWeightDay==today)return false
+        val changed=displayedWeightDay!=null
+        displayedWeightDay=today
+        findViewById<EditText>(R.id.etDailyWeight).setText(DailyLog.weight(this)?.pounds?.toString().orEmpty())
+        return changed
+    }
+    private fun showStatusEditor(){
+        val input=EditText(this).apply{
+            hint="e.g. Swimming, working out, resting"
+            setSingleLine(true)
+            filters=arrayOf(android.text.InputFilter.LengthFilter(ManualStatusRules.MAX_LENGTH))
+            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+            isSaveEnabled=false
+            setText(DailyLog.status(this@MainActivity).orEmpty())
+            selectAll()
+        }
+        val container=LinearLayout(this).apply{setPadding(24,8,24,8);addView(input,LinearLayout.LayoutParams(-1,-2))}
+        val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Current status").setMessage("Only applied text is emailed. Leave blank to clear.").setView(container).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).create()
+        dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val raw=input.text.toString()
+            if(ManualStatusRules.normalize(raw)==null){input.error="Use a single line of plain text";return@setOnClickListener}
+            if(DailyLog.applyStatus(this,raw)){dialog.dismiss();refreshDaily();refreshStatus()}else input.error="Could not save"
+        }}
+        dialog.show()
+    }
     private fun refreshDaily(){
+        syncWeightDay()
+        val status=DailyLog.status(this)
+        findViewById<TextView>(R.id.tvCurrentStatus).text=status?:"Not set"
+        findViewById<Button>(R.id.btnClearStatus).isEnabled=status!=null
         val c=DailyLog.checkIn(this)
         val w=DailyLog.weight(this)
         findViewById<TextView>(R.id.tvDailyStatus).text=(w?.let{"Today: "+it.pounds+" lbs"}?:"Weight not logged today")+"  •  "+(if(DailyRules.fresh(c,System.currentTimeMillis()))"Check-in saved" else "Check-in due")
@@ -272,10 +309,10 @@ class MainActivity : AppCompatActivity() {
         }
         operationsJob?.cancel()
         operationsJob=lifecycleScope.launch {
-            while(true) { tvOperations.text=Operations.describe(this@MainActivity); kotlinx.coroutines.delay(15_000L) }
+            while(true) { refreshDaily(); tvOperations.text=Operations.describe(this@MainActivity); kotlinx.coroutines.delay(15_000L) }
         }
     }
-    override fun onPause() { operationsJob?.cancel(); operationsJob=null; super.onPause() }
+    override fun onPause() { operationsJob?.cancel(); operationsJob=null; refreshJob?.cancel();super.onPause() }
     private fun showScheduleEditor() {
         val original = PulseSchedule.parseTimes(etIntervalHours.text.toString()) ?: PulseSchedule.parseTimes(PulseSchedule.DEFAULT_TIMES)!!
         val draft = original.toMutableList()
@@ -334,7 +371,7 @@ class MainActivity : AppCompatActivity() {
             panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
         }
         add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
-        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily()}.show() }
+        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights, current status and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily();refreshStatus()}.show() }
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
@@ -425,13 +462,14 @@ class MainActivity : AppCompatActivity() {
         } else Toast.makeText(this, "Health Connect unavailable.", Toast.LENGTH_LONG).show()
     }
     private fun refreshStatus() {
-        lifecycleScope.launch {
+        refreshJob?.cancel()
+        refreshJob=lifecycleScope.launch {
             tvOperations.text=Operations.describe(this@MainActivity)
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
             val recovery=try{kotlinx.coroutines.withTimeoutOrNull(6500L){RecoveryReader.collect(this@MainActivity)}}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){null}
             val now=java.time.Instant.now()
-            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity))
-            findViewById<TextView>(R.id.tvDashboard).text=card.body
+            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),currentStatus=DailyLog.status(this@MainActivity))
+            findViewById<TextView>(R.id.tvDashboard).text=card.body.ifBlank{"No reportable measurements yet"}
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
             tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\n${WakeTracker.label(this@MainActivity,summary)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"
