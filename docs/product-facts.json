@@ -1,0 +1,26 @@
+{
+  "name": "Pulse Direct Emailer",
+  "version": "4.0",
+  "platform": "Android",
+  "capabilities": [
+    "Health Connect reads",
+    "optional Bluetooth heart-rate sensor",
+    "estimated energy and awake state",
+    "dated weight journal",
+    "user-approved PNG and text sharing",
+    "scheduled Gmail SMTP reports",
+    "synthetic Lab scenarios"
+  ],
+  "limits": [
+    "not a medical assessment",
+    "no public health feed",
+    "no direct Strava or MyFitnessPal API",
+    "no MCP or A2A endpoint",
+    "no published store listing asserted"
+  ],
+  "privacy": {
+    "share": "explicit preview",
+    "journalDefault": "local-only",
+    "analytics": "optional local counts, no uploads"
+  }
+}

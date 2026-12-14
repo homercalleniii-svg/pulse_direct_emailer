@@ -25,7 +25,7 @@ object SnapshotShare {
     fun bitmap(snapshot:ShareSnapshot):Bitmap {
         val blocks=snapshot.items.map{layout(it.value,43f)}
         val content=blocks.sumOf{it.height+44}
-        val height=maxOf(1350,590+content)
+        val height=maxOf(1350,670+content)
         val bmp=Bitmap.createBitmap(WIDTH,height,Bitmap.Config.ARGB_8888)
         val c=Canvas(bmp)
         c.drawColor(color("#101719"))
@@ -38,7 +38,7 @@ object SnapshotShare {
         var y=445f
         if(blocks.isEmpty())draw(layout("A moment to check in.",52f,true),y)
         else blocks.forEach{l->draw(l,y);y+=l.height+44}
-        draw(layout("Personal wellness • PULSE",36f,true,"#82D4DB"),height-150f)
+        draw(layout("Pulse Direct Emailer • Android",36f,true,"#82D4DB"),height-150f)
         draw(layout("Personal snapshot; not a medical assessment.",27f,false,"#B2CBD0"),height-92f)
         return bmp
     }

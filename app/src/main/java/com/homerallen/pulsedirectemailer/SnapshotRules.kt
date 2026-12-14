@@ -9,7 +9,7 @@ enum class SnapshotField(val prefix:String,val label:String) {
 }
 data class SnapshotItem(val field:SnapshotField,val value:String)
 data class ShareSnapshot(val date:String,val items:List<SnapshotItem>,val synthetic:Boolean=false) {
-    fun text():String = (listOf(if(synthetic)"PULSE LAB — synthetic example" else "My Pulse",date)+items.map{it.value}+listOf("PULSE • Personal wellness","Personal snapshot; not a medical assessment.")).joinToString("\n")
+    fun text():String = (listOf(if(synthetic)"PULSE LAB — synthetic example" else "My Pulse",date)+items.map{it.value}+listOf("PULSE • Personal wellness","Pulse Direct Emailer • Android","Personal snapshot; not a medical assessment.")).joinToString("\n")
 }
 object SnapshotRules {
     // Strict allowlist. Journal, recipient addresses, raw sensor data and diagnostics never enter a card.

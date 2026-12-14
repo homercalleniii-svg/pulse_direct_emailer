@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
     private var refreshJob: kotlinx.coroutines.Job? = null
     private var displayedWeightDay: String? = null
     private var snapshotSummary: PulseSummary? = null
+    private var selectedPanel=R.id.homePanel
 
     private val requestHealthPermissions = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
@@ -35,7 +36,7 @@ class MainActivity : AppCompatActivity() {
     }
     private val requestBluetoothPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if(granted) showDirectHeart() else Toast.makeText(this,"Bluetooth access declined.",Toast.LENGTH_SHORT).show() }
     private fun showDirectHeart() {
-        if(!DirectHeart.allowed(this)) { if(android.os.Build.VERSION.SDK_INT>=31)requestBluetoothPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT);return }
+        if(!DirectHeart.allowed(this)) { requestBluetoothPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT);return }
         val devices=DirectHeart.bonded(this)
         val labels=listOf("Off (Health Connect only)")+devices.map{it.first+" • "+it.second.takeLast(5)}
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Direct heart-rate sensor").setItems(labels.toTypedArray()){_,index->
@@ -141,6 +142,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.pulseRoot)){v,insets->
+            val bars=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);insets
+        }
         setupDailyDashboard(savedInstanceState==null)
         etSenderEmail = findViewById(R.id.etSenderEmail)
         etAppPassword = findViewById(R.id.etAppPassword)
@@ -214,7 +219,7 @@ class MainActivity : AppCompatActivity() {
                 PulseSchedule.disable(this)
                 SleepAlerts.configure(this,false,priorThreshold)
             }
-            if (!saveConfig()) {refreshStatus();return@setOnClickListener}
+            if (!saveConfig()) {if(resumeSchedule)PulseSchedule.enable(this);if(resumeAlerts)SleepAlerts.configure(this,true,priorThreshold);refreshStatus();return@setOnClickListener}
             if(resumeSchedule)PulseSchedule.enable(this)
             if(resumeAlerts)SleepAlerts.configure(this,true,priorThreshold)
             SleepAlerts.reset(this)
@@ -237,6 +242,14 @@ class MainActivity : AppCompatActivity() {
         syncWeightDay()
         findViewById<Button>(R.id.btnEditStatus).setOnClickListener{showStatusEditor()}
         findViewById<Button>(R.id.btnShareSnapshot).setOnClickListener{showSnapshotPicker()}
+        findViewById<Button>(R.id.btnShareFromTab).setOnClickListener{showSnapshotPicker()}
+        findViewById<Button>(R.id.btnPreviewReport).setOnClickListener{showReportPreview()}
+        findViewById<Button>(R.id.btnDemo).setOnClickListener{showLabScenarios()}
+        findViewById<Button>(R.id.btnConnect).setOnClickListener{showPermissions()}
+        findViewById<Button>(R.id.btnTrendWeights).setOnClickListener{showWeights()}
+        findViewById<Button>(R.id.btnTrendHistory).setOnClickListener{showSensorHistory()}
+        findViewById<Button>(R.id.btnProductMetrics).setOnClickListener{showProductMetrics()}
+        findViewById<Button>(R.id.btnDeliverySettings).setOnClickListener{findViewById<Button>(R.id.btnSettingsTab).performClick();findViewById<android.view.View>(R.id.settingsPanel).visibility=android.view.View.VISIBLE}
         findViewById<Button>(R.id.btnLab).setOnClickListener{showLab()}
         findViewById<Button>(R.id.btnEditNotes).setOnClickListener{showAddNote()}
         findViewById<Button>(R.id.btnViewJournal).setOnClickListener{showJournal()}
@@ -259,7 +272,31 @@ class MainActivity : AppCompatActivity() {
         toggle(R.id.btnSettingsToggle,R.id.settingsPanel,"Email & schedule settings")
         toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
         refreshDaily()
-        if(prompt&&!DailyRules.fresh(DailyLog.checkIn(this),System.currentTimeMillis()))showCheckIn()
+        // Value first; check-in remains available on demand.
+    }
+    private fun showProductMetrics(){
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Local product diagnostics")
+            .setMessage(LocalProductMetrics.summary(this)+"\n\nOptional counts only: qualified dashboard days and share chooser launches. No health values, recipients or identity are recorded or uploaded. Turning off erases the counters.")
+            .setNegativeButton("Close",null).setPositiveButton(if(LocalProductMetrics.enabled(this))"Turn off and erase" else "Enable"){_,_->LocalProductMetrics.setEnabled(this,!LocalProductMetrics.enabled(this))}.show()
+    }
+    private fun showReportPreview(){
+        val now=java.time.Instant.now();val zone=java.time.ZoneId.systemDefault()
+        val summary=snapshotSummary?:PulseSummary(null,0,"unknown","none","none","unavailable","")
+        val report=EmailHud.render(summary,BuildInfo.VERSION,"Preview",now,zone,"",dailyWeight=DailyLog.weight(this,now.toEpochMilli(),zone),manualFields=DailyLog.manualFields(this))
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Report preview · no email sent")
+            .setMessage(if(report.hasContent)"Subject: "+report.subject+"\n\n"+report.body else "No reportable fields. A report would be skipped.")
+            .setPositiveButton("Close",null).show()
+    }
+    private fun refreshTrends(){
+        lifecycleScope.launch{
+            val now=System.currentTimeMillis();val zone=java.time.ZoneId.systemDefault()
+            val data=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                ProductRules.weightTrend(DailyLog.weights(this@MainActivity),DailyRules.day(now,zone)) to ProductRules.dailyPulse(MetricHistory.history(this@MainActivity,now),now,zone)
+            }
+            val weights=data.first
+            findViewById<TextView>(R.id.tvWeightTrend).text=if(weights.isEmpty())"No dated weights yet" else weights.joinToString("\n"){it.day+"  ·  "+String.format(java.util.Locale.US,"%.1f lbs",it.pounds)}+(if(weights.size>=2)"\nChange across recorded dates: "+String.format(java.util.Locale.US,"%+.1f lbs",weights.last().pounds-weights.first().pounds) else "")
+            findViewById<TextView>(R.id.tvPulseTrend).text=if(data.second.isEmpty())"No local pulse history yet" else data.second.joinToString("\n"){it.first+"  ·  "+String.format(java.util.Locale.US,"%.0f bpm",it.second)}
+        }
     }
     private fun showLab(){
         val options=arrayOf("Run offline self-checks","Synthetic scenario / email preview","Preview synthetic share card","Live SMTP To / CC / BCC test","Live device acceptance checklist")
@@ -314,12 +351,12 @@ class MainActivity : AppCompatActivity() {
         val image=ImageView(this).apply{adjustViewBounds=true;maxHeight=(resources.displayMetrics.heightPixels*0.5).toInt();setImageBitmap(SnapshotShare.bitmap(snapshot));contentDescription=snapshot.text()}
         val panel=ScrollView(this).apply{addView(image)}
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review your snapshot").setView(panel).setNegativeButton("Cancel",null).setNeutralButton("Share text"){_,_->
-            startActivity(android.content.Intent.createChooser(SnapshotShare.textIntent(snapshot),"Share Pulse snapshot"))
+            startActivity(android.content.Intent.createChooser(SnapshotShare.textIntent(snapshot),"Share Pulse snapshot"));if(!snapshot.synthetic)LocalProductMetrics.share(this)
         }.setPositiveButton("Share image"){_,_->
             lifecycleScope.launch{
                 try{
                     val intent=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){SnapshotShare.imageIntent(this@MainActivity,snapshot)}
-                    startActivity(android.content.Intent.createChooser(intent,"Share Pulse snapshot"))
+                    startActivity(android.content.Intent.createChooser(intent,"Share Pulse snapshot"));if(!snapshot.synthetic)LocalProductMetrics.share(this@MainActivity)
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){Toast.makeText(this@MainActivity,"Could not create share image",Toast.LENGTH_SHORT).show()}
             }
         }.show()
@@ -333,14 +370,15 @@ class MainActivity : AppCompatActivity() {
         return changed
     }
     private fun setupNavigation(){
-        val tabs=listOf(R.id.btnHomeTab to R.id.homePanel,R.id.btnJournalTab to R.id.journalPanel,R.id.btnSettingsTab to R.id.configPanel)
+        val tabs=listOf(R.id.btnHomeTab to R.id.homePanel,R.id.btnTrendsTab to R.id.trendsPanel,R.id.btnJournalTab to R.id.journalPanel,R.id.btnSharingTab to R.id.sharingPanel,R.id.btnSettingsTab to R.id.configPanel)
         fun select(panel:Int){
+            selectedPanel=panel
             tabs.forEach{(button,view)->
                 findViewById<android.view.View>(view).visibility=if(view==panel)android.view.View.VISIBLE else android.view.View.GONE
                 findViewById<Button>(button).isEnabled=view!=panel
             }
         }
-        tabs.forEach{(button,view)->findViewById<Button>(button).setOnClickListener{select(view);refreshDaily()}}
+        tabs.forEach{(button,view)->findViewById<Button>(button).setOnClickListener{select(view);refreshDaily();if(view==R.id.trendsPanel)refreshTrends();if(view==R.id.homePanel)refreshStatus();findViewById<ScrollView>(R.id.pulseScroll).scrollTo(0,0)}}
         select(R.id.homePanel)
     }
     private fun showStatusEditor(){
@@ -366,7 +404,7 @@ class MainActivity : AppCompatActivity() {
             filters=arrayOf(android.text.InputFilter.LengthFilter(TimestampedTextRules.MAX_NOTES))
             importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false
         }
-        val share=CheckBox(this).apply{text="Include in future pulse emails";isChecked=true}
+        val share=CheckBox(this).apply{text="Include in future pulse emails";isChecked=false}
         panel.addView(input);panel.addView(share)
         val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("New journal entry").setMessage("A separate timestamp is saved for every entry. Shared entries go to all configured recipients.").setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Add",null).create()
         dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
@@ -477,8 +515,9 @@ class MainActivity : AppCompatActivity() {
         val threshold=etSleepThreshold.text.toString().toIntOrNull()?.takeIf{it in 80..95}?:run{etSleepThreshold.error="Enter 80–95";return}
         if(validFormPort()==null)return
         val scheduled=PulseSchedule.enabled(this)
+        val priorAlerts=SleepAlerts.enabled(this);val priorThreshold=SleepAlerts.threshold(this)
         PulseSchedule.disable(this);SleepAlerts.configure(this,false,threshold)
-        if(!saveConfig())return
+        if(!saveConfig()){if(scheduled)PulseSchedule.enable(this);if(priorAlerts)SleepAlerts.configure(this,true,priorThreshold);return}
         PulseSchedule.setTimes(this,times)
         if(scheduled)PulseSchedule.enable(this)
         SleepAlerts.configure(this,cbSleepAlerts.isChecked,threshold)
@@ -705,7 +744,19 @@ class MainActivity : AppCompatActivity() {
             val enriched=summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli()))
             snapshotSummary=enriched
             val card=EmailHud.render(enriched,BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity),manualFields=DailyLog.manualFields(this@MainActivity).copy(journal=emptyList()))
-            findViewById<TextView>(R.id.tvDashboard).text=card.body.ifBlank{"No reportable measurements yet"}
+            val model=ProductRules.today(card)
+            findViewById<TextView>(R.id.tvPulseTile).text=model.pulse?:"Unavailable"
+            findViewById<TextView>(R.id.tvAwakeTile).text=model.awake?:"Unknown"
+            findViewById<TextView>(R.id.tvWeightTile).text=model.weight?:"Not logged"
+            findViewById<TextView>(R.id.tvEnergyTile).text=model.energy?:"Unavailable"
+            val confidence=EmailHud.energyConfidence(enriched.recovery)
+            findViewById<TextView>(R.id.tvDashboard).text=if(model.hasValue)"Energy: $confidence input confidence · estimates are not medical assessments" else "Start with a check-in, weight, or connected data. No account needed."
+            val progress=findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(R.id.energyProgress)
+            val score=model.energy?.substringBefore("/")?.toIntOrNull()
+            progress.visibility=if(score==null)android.view.View.GONE else android.view.View.VISIBLE
+            if(score!=null)progress.setProgressCompat(score,true)
+            findViewById<TextView>(R.id.tvDataSource).text=if(summary.dataOrigins.isEmpty())"Connected source: not established" else "Reported data sources: "+summary.dataOrigins.sorted().joinToString(", ")
+            if(model.hasValue&&selectedPanel==R.id.homePanel)LocalProductMetrics.value(this@MainActivity)
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
             tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\n${WakeTracker.label(this@MainActivity,summary)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"

@@ -106,6 +106,7 @@ object PulseSchedule {
         }
     }
     @Synchronized fun onReceive(context: Context, received: Intent) {
+        if(!ProductRules.allowedBroadcast(received.action))return
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             SleepSignal.restore(context)
             SleepAlerts.ensureWork(context)
@@ -129,5 +130,9 @@ object PulseSchedule {
     }
 }
 class PulseScheduleReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = PulseSchedule.onReceive(context, intent)
+    override fun onReceive(context: Context, intent: Intent) {
+        val action=intent.action
+        if(!ProductRules.allowedBroadcast(action))return
+        PulseSchedule.onReceive(context,intent)
+    }
 }

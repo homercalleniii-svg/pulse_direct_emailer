@@ -23,7 +23,7 @@
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.garmin.android.apps.connectmobile" />
     </queries>
-    <application android:allowBackup="false" android:label="Pulse Direct Emailer"
+    <application android:allowBackup="false" android:dataExtractionRules="@xml/pulse_data_extraction" android:icon="@drawable/pulse_icon" android:label="@string/pulse_app_name"
         android:supportsRtl="true" android:theme="@style/Theme.Pulse">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.snapshots" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/snapshot_paths"/>
