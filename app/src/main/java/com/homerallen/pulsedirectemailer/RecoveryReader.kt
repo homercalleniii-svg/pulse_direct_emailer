@@ -23,7 +23,7 @@ object RecoveryReader {
             if(HealthSummaryReader.SLEEP !in granted)null else optional {
                 val sessions=mutableListOf<NightSession>();var token:String?=null
                 do {
-                    val r=client.readRecords(ReadRecordsRequest(recordType=SleepSessionRecord::class,timeRangeFilter=TimeRangeFilter.between(now.minusSeconds(48*3600),now),pageToken=token))
+                    val r=client.readRecords(ReadRecordsRequest(recordType=SleepSessionRecord::class,timeRangeFilter=TimeRangeFilter.between(now.minusSeconds(7*86400),now),pageToken=token))
                     for(s in r.records) {
                         sessions.add(NightSession(s.startTime.toEpochMilli(),s.endTime.toEpochMilli(),s.stages.map{st->
                             val asleep=when(st.stage){
@@ -63,8 +63,10 @@ object RecoveryReader {
                 RecoveryRules.signal(points,wall,zone)
             }
         }
-        val night=nightJob.await()
-        val steps=if(night!=null && night.end<wall && HealthSummaryReader.STEPS in granted) optional{
+        val liveNight=nightJob.await()
+        val cachedNight=if(HealthSummaryReader.SLEEP in granted) MetricHistory.cachedNight(c,wall) else null
+        val night=RecoveryRules.chooseNight(liveNight,cachedNight,wall)
+        val steps=if(night!=null && wall-night.end in 1L..24*RecoveryRules.HOUR && HealthSummaryReader.STEPS in granted) optional{
             client.aggregate(AggregateRequest(metrics=setOf(StepsRecord.COUNT_TOTAL),timeRangeFilter=TimeRangeFilter.between(Instant.ofEpochMilli(night.end),now)))[StepsRecord.COUNT_TOTAL]
         } else null
         RecoveryRules.calculate(night,steps,hrvJob.await(),restJob.await(),wall,zone)

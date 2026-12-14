@@ -14,12 +14,11 @@ object RecoveryRules {
     const val LOW_ENERGY=25
     const val FORECAST_HOURS=12
     const val FORECAST_STEP_MIN=30
+    const val HISTORY_MS=7*24*HOUR
     fun night(sessions:List<NightSession>,now:Long,zone:ZoneId):NightRecovery? {
-        val date=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val midnight=date.atStartOfDay(zone).toInstant().toEpochMilli()
-        val morning=date.atTime(9,0).atZone(zone).toInstant().toEpochMilli()
-        val selected=sessions.filter{it.start>0 && it.end<=now && it.end-it.start>=3*HOUR && it.end>=midnight && it.start<morning && it.end-it.start<=16*HOUR}
-            .maxWithOrNull(compareBy<NightSession>{minOf(it.end,morning)-maxOf(it.start,midnight)}.thenBy{it.end-it.start}.thenBy{it.end})?:return null
+        // Latest completed substantial sleep session, including shift-work and prior dates.
+        val selected=sessions.filter{it.start>0 && it.end in (now-HISTORY_MS)..now && it.end-it.start in 3*HOUR..16*HOUR}
+            .maxWithOrNull(compareBy<NightSession>{it.end}.thenBy{it.end-it.start})?:return null
         val stages=selected.stages.mapNotNull{val a=maxOf(it.start,selected.start);val b=minOf(it.end,selected.end);if(b>a)SleepSlice(a,b,it.asleep) else null}
         val bounds=stages.flatMap{listOf(it.start,it.end)}.distinct().sorted()
         var asleep=0L;var awake=0L
@@ -36,6 +35,9 @@ object RecoveryRules {
         val score=(0.7*durationScore+0.3*efficiency).roundToInt().coerceIn(0,100)
         return NightRecovery(selected.start,selected.end,(asleep/60000).toInt(),efficiency.roundToInt(),coverage,score,selected.source)
     }
+    fun chooseNight(live:NightRecovery?,cached:NightRecovery?,now:Long):NightRecovery? = listOfNotNull(live,cached)
+        .filter{it.start>0 && it.end in (now-HISTORY_MS)..now && it.end-it.start in 3*HOUR..16*HOUR}
+        .maxWithOrNull(compareBy<NightRecovery>{it.end}.thenBy{if(it.quality!=null)1 else 0}.thenBy{it.coverage})
     fun signal(points:List<MetricPoint>,now:Long,zone:ZoneId):DailySignal? {
         val valid=points.filter{it.value.isFinite()&&it.value>0&&it.time in (now-7*24*HOUR)..now&&it.source.isNotBlank()}
         val last=valid.maxByOrNull{it.time}?:return null

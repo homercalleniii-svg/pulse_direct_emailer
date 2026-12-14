@@ -70,6 +70,20 @@ object MetricHistory {
             d.delete("observations","ts < ?",arrayOf((now-MetricHistoryRules.RETENTION).toString()))
         } catch(_:Exception){android.util.Log.w("PulseHistory","Observation log write failed")}
     }
+    // Reuse dated sleep observations if the provider has not yet returned the record.
+    @Synchronized fun cachedNight(c:Context,now:Long):NightRecovery?=try {
+        var best:NightRecovery?=null
+        db(c).readableDatabase.query("observations",arrayOf("payload"),"ts BETWEEN ? AND ?",arrayOf((now-RecoveryRules.HISTORY_MS).toString(),now.toString()),null,null,"ts DESC").use{cur->
+            while(cur.moveToNext()) {
+                val j=org.json.JSONObject(cur.getString(0))
+                if(!j.has("sleep_start")||!j.has("sleep_end"))continue
+                fun intOrNull(k:String):Int?=if(j.isNull(k)||!j.has(k))null else j.optInt(k)
+                val n=NightRecovery(j.optLong("sleep_start"),j.optLong("sleep_end"),intOrNull("sleep_minutes"),intOrNull("sleep_efficiency"),j.optInt("stage_coverage"),intOrNull("sleep_quality"),j.optString("sleep_source","Cached sleep"))
+                best=RecoveryRules.chooseNight(best,n,now)
+            }
+        }
+        best
+    }catch(_:Exception){null}
     @Synchronized fun clear(c:Context){val d=db(c).writableDatabase;d.delete("metrics",null,null);d.delete("observations",null,null)}
     fun enrich(c:Context,s:PulseSummary):PulseSummary {
         val now=s.windowEnd?:Instant.now()

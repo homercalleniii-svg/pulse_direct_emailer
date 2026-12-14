@@ -17,7 +17,12 @@ class RecoveryRulesTest {
     @Test fun conflictingStages(){assertNull(score(night.copy(stages=night.stages+SleepSlice(start,end,false)))?.quality)}
     @Test fun interruptionsLowerScore(){val n=night.copy(stages=listOf(SleepSlice(start,end-RecoveryRules.HOUR,true),SleepSlice(end-RecoveryRules.HOUR,end,false)));assertTrue(score(n)!!.quality!!<100)}
     @Test fun ongoingExcluded(){assertNull(score(night.copy(end=now+1)))}
-    @Test fun oldNightExcluded(){assertNull(score(night.copy(start=start-24*RecoveryRules.HOUR,end=end-24*RecoveryRules.HOUR)))}
+    @Test fun previousDayRetained(){val n=score(night.copy(start=start-24*RecoveryRules.HOUR,end=end-24*RecoveryRules.HOUR,stages=listOf(SleepSlice(start-24*RecoveryRules.HOUR,end-24*RecoveryRules.HOUR,true))));assertNotNull(n);assertEquals(480,n?.sleepMinutes);assertNull(RecoveryRules.calculate(n,null,null,null,now,zone).energy)}
+    @Test fun historicalBeyondSevenDaysExcluded(){assertNull(score(night.copy(start=start-8*24*RecoveryRules.HOUR,end=end-8*24*RecoveryRules.HOUR)))}
+    @Test fun previousDateWithin24hCanEstimate(){val n=score(night.copy(start=start-16*RecoveryRules.HOUR,end=end-16*RecoveryRules.HOUR,stages=listOf(SleepSlice(start-16*RecoveryRules.HOUR,end-16*RecoveryRules.HOUR,true))));assertNotNull(n);assertNotNull(RecoveryRules.calculate(n,null,null,null,now,zone).energy)}
+    @Test fun latestCompletedSessionWins(){val older=night.copy(start=start-24*RecoveryRules.HOUR,end=end-24*RecoveryRules.HOUR);assertEquals(end,RecoveryRules.night(listOf(older,night),now,zone)?.end)}
+    @Test fun cacheFallback(){assertEquals(score(),RecoveryRules.chooseNight(null,score(),now))}
+    @Test fun newerIncompleteNotReplacedByOlderQuality(){val old=score()!!;val newer=old.copy(end=old.end+60000,start=old.start+60000,quality=null);assertEquals(newer,RecoveryRules.chooseNight(newer,old,now))}
     @Test fun noSleepNoReserve(){assertNull(RecoveryRules.calculate(null,null,null,null,now,zone).reserve)}
     @Test fun elapsedDrain(){assertEquals(94,RecoveryRules.calculate(score(),null,null,null,now,zone).reserve)}
     @Test fun stepsDrain(){assertEquals(89,RecoveryRules.calculate(score(),5000,null,null,now,zone).reserve)}
