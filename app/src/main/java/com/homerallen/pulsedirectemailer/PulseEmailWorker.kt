@@ -27,7 +27,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             val nowStr = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
             val sampleNote = if (summary.avgBpm != null) " (${summary.sampleCount} readings)" else ""
             val subject = "Pulse Metric | $pulse | ${state.replaceFirstChar { it.uppercase() }}"
-            val body = "Pulse (preceding 60 min average): $pulse$sampleNote. Sleep/wake state: $state. Sent at $nowStr.\n\nHealth Connect status:\n${summary.diagnostic}"
+            val body = "Pulse (preceding 60 min average): $pulse$sampleNote. Sleep/wake state: $state. Sent at $nowStr.\n\nData quality and state evidence:\n${summary.diagnostic}"
             return try {
                 withContext(Dispatchers.IO) {
                     SmtpMailer.sendEmail(cfg.smtpHost, cfg.smtpPort, cfg.useSsl, cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, subject, body)

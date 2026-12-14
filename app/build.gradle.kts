@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "com.homerallen.pulsedirectemailer"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.homerallen.pulsedirectemailer"
         minSdk = 26

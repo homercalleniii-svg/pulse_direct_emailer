@@ -52,6 +52,10 @@ class MainActivity : AppCompatActivity() {
         etIntervalHours.isEnabled = false
         etFallbackBpm.setText(cfg.fallbackBpm.toString())
         findViewById<Button>(R.id.btnGrantHealth).setOnClickListener { requestHealthConnectAccess() }
+        findViewById<Button>(R.id.btnPhoneActivity).setOnClickListener {
+            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this, "Usage access settings unavailable.", Toast.LENGTH_SHORT).show() }
+        }
         findViewById<Button>(R.id.btnSaveSchedule).setOnClickListener {
             saveConfig()
             PulseSchedule.enable(this)
@@ -64,7 +68,7 @@ class MainActivity : AppCompatActivity() {
             button.isEnabled = false
             lifecycleScope.launch {
                 try {
-                    val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
+                    val summary = HealthSummaryReader.getHourlySummary(this@MainActivity, manualInteraction = true)
                     PulseEmailWorker.sendReport(this@MainActivity, summary)
                     refreshStatus()
                 } finally { button.isEnabled = true }
@@ -75,6 +79,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Scheduled emails stopped.", Toast.LENGTH_SHORT).show()
         }
         refreshStatus()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (::tvStatus.isInitialized) refreshStatus()
     }
     private fun saveConfig() {
         val port = etSmtpPort.text.toString().trim().toIntOrNull() ?: 465
@@ -90,6 +98,7 @@ class MainActivity : AppCompatActivity() {
                 val client = HealthConnectClient.getOrCreate(this@MainActivity)
                 val granted = client.permissionController.getGrantedPermissions()
                 val requested = HealthSummaryReader.REQUIRED_PERMISSIONS.toMutableSet()
+                requested.add(HealthSummaryReader.STEPS)
                 if (HealthSummaryReader.backgroundSupported(client)) requested.add(HealthSummaryReader.BACKGROUND)
                 if (granted.containsAll(requested)) {
                     Toast.makeText(this@MainActivity, "Health Connect permissions already granted.", Toast.LENGTH_SHORT).show()
