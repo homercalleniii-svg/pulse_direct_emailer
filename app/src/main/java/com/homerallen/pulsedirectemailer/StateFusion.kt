@@ -22,10 +22,11 @@ object StateFusion {
     // Ordinal engineering scores only; not calibrated against ground truth.
     fun likelihood(e: StateEvidence): Likelihood {
         if (e.manual) return Likelihood(95, "Direct manual interaction")
+        if (e.reportedStage == "conflicting") return Likelihood(null,"Conflicting wearable stages")
         val wa = e.reportedStage.startsWith("awake")
         val ws = e.reportedStage.startsWith("asleep")
         val active = e.recentUnlock || e.recentSteps
-        if ((ws && (active || e.sleepClassifierLow)) ||
+        if ((ws && (active || e.sleepClassifierLow || e.phoneMotion)) ||
             (wa && e.sleepClassifierHigh && !active) ||
             (active && e.sleepClassifierHigh))
             return Likelihood(null, "Conflicting evidence")
@@ -45,18 +46,20 @@ object StateFusion {
     }
     fun evaluate(e: StateEvidence): String {
         if (e.manual) return "awake — detected"
+        if (e.reportedStage == "conflicting") return "unknown — conflicting signals"
         val active = e.recentUnlock || e.recentSteps
         val stageAwake = e.reportedStage.startsWith("awake")
         val stageAsleep = e.reportedStage.startsWith("asleep")
-        if (stageAsleep && (active || e.sleepClassifierLow)) return "unknown — conflicting signals"
+        if (stageAsleep && (active || e.sleepClassifierLow || e.phoneMotion)) return "unknown — conflicting signals"
         if (stageAwake && e.sleepClassifierHigh && !active) return "unknown — conflicting signals"
         if (stageAsleep) return "asleep — wearable reported"
         if (stageAwake) return "awake — wearable reported"
-        if (active && e.sleepClassifierHigh) return "unknown — conflicting signals"
+        if ((active || e.phoneMotion) && e.sleepClassifierHigh) return "unknown — conflicting signals"
         if (e.recentUnlock) return "awake — detected"
         if (e.recentSteps) return "awake — estimated"
         if (e.sleepClassifierHigh && e.inactivePhone && e.lowerRecentPulse) return "asleep — estimated"
-        if (e.sleepClassifierLow && !e.inactivePhone) return "awake — estimated"
+        if (e.sleepClassifierHigh && e.inactivePhone) return "asleep — estimated"
+        if (e.sleepClassifierLow && !e.inactivePhone || e.phoneMotion) return "awake — estimated"
         return "unknown"
     }
 }

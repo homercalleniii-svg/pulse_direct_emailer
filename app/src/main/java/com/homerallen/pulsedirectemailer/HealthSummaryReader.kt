@@ -71,7 +71,6 @@ object HealthSummaryReader {
                             if (sample.beatsPerMinute in 1L..300L && sample.time.isBefore(start) && sample.time.isAfter(now.minus(24, ChronoUnit.HOURS))) baseline.add(sample.beatsPerMinute)
                             if (!sample.time.isBefore(start) && !sample.time.isAfter(now)) {
                                 if (sample.beatsPerMinute in 1L..300L) hourly.getOrPut(sample.time) { mutableListOf() }.add(sample.beatsPerMinute)
-                                if (latest?.let { sample.time.isAfter(it) } != false) latest = sample.time
                             }
                         }
                     }
@@ -88,6 +87,8 @@ object HealthSummaryReader {
                 avg = null
                 count = 0
                 latest = null
+                hourly.clear()
+                baseline.clear()
                 notes.add("Heart-rate query failed: ${ex.javaClass.simpleName}.")
             }
         }
@@ -97,6 +98,7 @@ object HealthSummaryReader {
             try {
                 var token: String? = null
                 var matchingSession = false
+                val reportedStages = mutableSetOf<String>()
                 do {
                     val response = client.readRecords(ReadRecordsRequest(
                         recordType = SleepSessionRecord::class,
@@ -108,7 +110,7 @@ object HealthSummaryReader {
                             val stage = session.stages.firstOrNull {
                                 !it.startTime.isAfter(now) && it.endTime.isAfter(now)
                             }
-                            state = when (stage?.stage) {
+                            val reported = when (stage?.stage) {
                                 SleepSessionRecord.STAGE_TYPE_AWAKE,
                                 SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
                                 SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> "awake — confirmed"
@@ -118,15 +120,17 @@ object HealthSummaryReader {
                                 SleepSessionRecord.STAGE_TYPE_REM -> "asleep — confirmed"
                                 else -> "unknown"
                             }
-                            if (state != "unknown") break
+                            if (reported != "unknown") reportedStages.add(reported)
                         }
                     }
                     token = response.pageToken
-                } while (token != null && state == "unknown")
+                } while (token != null)
+                state = if (reportedStages.size > 1) "conflicting" else reportedStages.firstOrNull() ?: "unknown"
+                if (state == "conflicting") notes.add("Conflicting wearable sleep stages; abstaining.")
                 if (state == "unknown") notes.add(if (matchingSession)
                     "No confirmed current sleep stage." else "No current sleep session synced; watch may sync sleep retrospectively.")
             } catch (ex: CancellationException) { throw ex }
-              catch (ex: Exception) { notes.add("Sleep query failed: ${ex.javaClass.simpleName}.") }
+              catch (ex: Exception) { state = "unknown"; notes.add("Sleep query failed: ${ex.javaClass.simpleName}.") }
         }
         var avgSpo2: Double? = null
         var spo2Count = 0

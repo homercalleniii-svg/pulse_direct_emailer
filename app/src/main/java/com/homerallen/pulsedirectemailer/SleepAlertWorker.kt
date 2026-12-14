@@ -41,6 +41,7 @@ object SleepAlerts {
             .putLong("last_wall", wall).putBoolean("sent", next.sent).apply()
         return next
     }
+    @Synchronized fun isCurrent(c: Context,episode: Episode): Boolean = enabled(c) && prefs(c).getLong("start",-1) == episode.start && !prefs(c).getBoolean("sent",false)
     @Synchronized fun markSent(c: Context, episode: Episode) {
         val p = prefs(c)
         if (p.getLong("start",-1) == episode.start) p.edit().putBoolean("sent",true).apply()
@@ -69,7 +70,7 @@ class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,
         if (episode.due && SleepAlerts.enabled(c)) {
             val cfg = MailPrefs.load(c)
             if (cfg.senderEmail.isNotBlank() && cfg.recipientEmail.isNotBlank() && cfg.appPassword.isNotBlank()) {
-                if (PulseEmailWorker.sendReport(c,summary,episode.duration)) SleepAlerts.markSent(c,episode)
+                if (PulseEmailWorker.sendReport(c,summary,episode.duration, guard = { SleepAlerts.isCurrent(c,episode) })) SleepAlerts.markSent(c,episode)
             }
         }
         // An unavailable network does not stop observations. Retry alert only on a later qualifying observation.

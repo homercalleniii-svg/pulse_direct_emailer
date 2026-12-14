@@ -17,7 +17,15 @@ data class MailConfig(
 
 object MailPrefs {
     private const val PREFS_NAME = "pulse_direct_mail_prefs"
-    fun load(context: Context): MailConfig {
+    fun validConnection(sender: String, password: String, recipient: String, host: String, port: Int): Boolean = try {
+        val from = javax.mail.internet.InternetAddress(sender.trim(), true)
+        from.validate()
+        val to = javax.mail.internet.InternetAddress.parse(recipient.trim(),true)
+        to.forEach { it.validate() }
+        !from.isGroup && to.size == 1 && !to[0].isGroup && password.isNotBlank() && host.trim().matches(Regex("[A-Za-z0-9.-]+")) && port in 1..65535 &&
+            (!host.trim().equals("smtp.gmail.com",true) || password.replace(" ","").trim().length == 16)
+    } catch (_: Exception) { false }
+    @Synchronized fun load(context: Context): MailConfig {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val encrypted = sp.getString("app_password_enc", null)
         val password = if (encrypted != null) {
@@ -44,10 +52,11 @@ object MailPrefs {
             lastSentSignature = sp.getString("last_sent_sig", "") ?: ""
         )
     }
-    fun save(context: Context, senderEmail: String, appPassword: String, recipientEmail: String,
+    @Synchronized fun save(context: Context, senderEmail: String, appPassword: String, recipientEmail: String,
         smtpHost: String, smtpPort: Int, useSsl: Boolean, deviceLabel: String, intervalHours: Int, fallbackBpm: Int) {
+        require(validConnection(senderEmail,appPassword,recipientEmail,smtpHost,smtpPort))
         val sealed = CredentialVault.seal(appPassword.replace(" ", "").trim())
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString("sender_email", senderEmail.trim())
             .putString("app_password_enc", sealed)
             .remove("app_password")
@@ -58,7 +67,8 @@ object MailPrefs {
             .putString("device_label", deviceLabel.trim().ifEmpty { "Garmin Watch" })
             .putInt("interval_hours", intervalHours.coerceIn(1, 24))
             .putInt("fallback_bpm", fallbackBpm.coerceAtLeast(0))
-            .apply()
+            .commit()
+        check(stored) { "Could not persist settings" }
     }
     fun setLastSentSignature(context: Context, sig: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("last_sent_sig", sig).apply()

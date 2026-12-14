@@ -13,6 +13,14 @@ object PulseSchedule {
     private const val ACTION = "com.homerallen.pulsedirectemailer.SEND_SLOT"
     private const val EXTRA_SLOT = "slot"
     private const val TAG = "pulse_fixed_slot"
+    const val MAX_LATENESS_MS = 60*60_000L
+    fun isCurrent(c: Context,slot: Long,generation: Long): Boolean = prefs(c).getBoolean("enabled",false) &&
+        generation == prefs(c).getLong("generation",0L) && slot > 0L && System.currentTimeMillis()-slot in 0L..MAX_LATENESS_MS
+    private fun invalidate(c: Context) {
+        val p = prefs(c)
+        p.edit().putLong("generation",p.getLong("generation",0L)+1).apply()
+        WorkManager.getInstance(c).cancelAllWorkByTag(TAG)
+    }
     const val DEFAULT_TIMES = "02:01, 06:01, 10:01, 14:01, 18:01, 22:01"
     fun parseTimes(raw: String): List<java.time.LocalTime>? {
         val pieces = raw.split(Regex("[,;\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -31,11 +39,13 @@ object PulseSchedule {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     fun enable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
+        invalidate(context)
         prefs(context).edit().putBoolean("enabled", true).apply()
         scheduleNext(context)
     }
     fun disable(context: Context) {
         prefs(context).edit().putBoolean("enabled", false).apply()
+        invalidate(context)
         alarm(context).cancel(intent(context))
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
         WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
@@ -52,16 +62,21 @@ object PulseSchedule {
     }
     fun onReceive(context: Context, received: Intent) {
         if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_MY_PACKAGE_REPLACED) SleepSignal.restore(context)
-        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_TIME_CHANGED || received.action == Intent.ACTION_TIMEZONE_CHANGED) SleepAlerts.reset(context)
+        if (received.action == Intent.ACTION_BOOT_COMPLETED || received.action == Intent.ACTION_TIME_CHANGED || received.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            SleepAlerts.reset(context)
+            invalidate(context)
+        }
         if (!prefs(context).getBoolean("enabled", false)) return
         if (received.action == ACTION) {
             val slot = received.getLongExtra(EXTRA_SLOT, 0L)
-            if (slot > 0L) {
+            val generation = prefs(context).getLong("generation",0L)
+            if (isCurrent(context,slot,generation)) {
                 val request = OneTimeWorkRequestBuilder<PulseEmailWorker>()
                     .addTag(TAG)
+                    .setInputData(workDataOf("slot" to slot, "generation" to generation))
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .build()
-                WorkManager.getInstance(context).enqueueUniqueWork("pulse_slot_$slot", ExistingWorkPolicy.KEEP, request)
+                WorkManager.getInstance(context).enqueueUniqueWork("pulse_slot_${generation}_$slot", ExistingWorkPolicy.KEEP, request)
             }
         }
         scheduleNext(context)

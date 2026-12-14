@@ -44,12 +44,8 @@ class MainActivity : AppCompatActivity() {
     private val exportBackup = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri -> if (uri != null) askBackupPassphrase(true) { pass ->
-        val cfg = MailPrefs.load(this)
-        val json = org.json.JSONObject().apply {
-            put("sender",cfg.senderEmail); put("password",cfg.appPassword); put("recipient",cfg.recipientEmail)
-            put("host",cfg.smtpHost); put("port",cfg.smtpPort); put("ssl",cfg.useSsl); put("device",cfg.deviceLabel)
-            put("times",PulseSchedule.timesText(this@MainActivity)); put("threshold",SleepAlerts.threshold(this@MainActivity))
-        }.toString()
+        val json = backupJsonFromForm()
+        if (json == null) { pass.fill(0.toChar()); return@askBackupPassphrase }
         lifecycleScope.launch {
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -59,7 +55,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity,"Encrypted backup saved.",Toast.LENGTH_LONG).show()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (_: Exception) { Toast.makeText(this@MainActivity,"Backup failed; no plaintext was exported.",Toast.LENGTH_LONG).show() }
-            finally { pass.fill('\\u0000') }
+            finally { pass.fill(0.toChar()) }
         }
     } }
     private val importBackup = registerForActivityResult(
@@ -79,7 +75,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         output.toByteArray()
                     } ?: error("Cannot read backup")
-                    CredentialBackup.decrypt(bytes,pass)
+                    org.json.JSONObject(CredentialBackup.decryptText(bytes,pass))
                 }
                 val times = PulseSchedule.parseTimes(data.getString("times")) ?: error("Invalid times")
                 val threshold = data.getInt("threshold")
@@ -91,10 +87,11 @@ class MainActivity : AppCompatActivity() {
                 val host = data.getString("host")
                 val ssl = data.getBoolean("ssl")
                 val device = data.getString("device")
-                MailPrefs.save(this@MainActivity,sender,password,recipient,host,port,ssl,device,4,0)
-                // Do not silently resume sending to a restored recipient.
+                require(MailPrefs.validConnection(sender,password,recipient,host,port))
+                // Stop old deliveries before replacing destination credentials.
                 PulseSchedule.disable(this@MainActivity)
                 SleepAlerts.configure(this@MainActivity,false,threshold)
+                MailPrefs.save(this@MainActivity,sender,password,recipient,host,port,ssl,device,4,0)
                 PulseSchedule.setTimes(this@MainActivity,times)
                 etSenderEmail.setText(sender); etAppPassword.setText(password); etRecipient.setText(recipient)
                 etSmtpHost.setText(host); etSmtpPort.setText(port.toString()); cbUseSsl.isChecked=ssl
@@ -103,7 +100,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity,"Settings restored. Review and enable your schedule.",Toast.LENGTH_LONG).show()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (_: Exception) { Toast.makeText(this@MainActivity,"Restore failed: incorrect passphrase or invalid backup.",Toast.LENGTH_LONG).show() }
-            finally { pass.fill('\\u0000') }
+            finally { pass.fill(0.toChar()) }
         }
     } }
     private fun askBackupPassphrase(export: Boolean, proceed: (CharArray)->Unit) {
@@ -154,11 +151,8 @@ class MainActivity : AppCompatActivity() {
         etSleepThreshold.setText(SleepAlerts.threshold(this).toString())
         etFallbackBpm.setText(cfg.fallbackBpm.toString())
         findViewById<Button>(R.id.btnExportBackup).setOnClickListener {
-            if (etAppPassword.text.isNullOrBlank()) { etAppPassword.error="Enter app password first"; return@setOnClickListener }
-            val times = PulseSchedule.parseTimes(etIntervalHours.text.toString())
-            if (times == null) { etIntervalHours.error="Enter valid daily times"; return@setOnClickListener }
-            if (!saveConfig()) return@setOnClickListener
-            // Export existing stored schedule; editing live schedule still requires Save & Schedule.
+            if (backupJsonFromForm() == null) return@setOnClickListener
+            // Export visible settings without changing the active schedule or destination.
             exportBackup.launch("Pulse-settings.pulsebackup")
         }
         findViewById<Button>(R.id.btnImportBackup).setOnClickListener {
@@ -215,8 +209,26 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::tvStatus.isInitialized) refreshStatus()
     }
+    private fun validFormPort(): Int? {
+        val port = etSmtpPort.text.toString().trim().toIntOrNull()
+        if (port == null || !MailPrefs.validConnection(etSenderEmail.text.toString(),etAppPassword.text.toString(),etRecipient.text.toString(),etSmtpHost.text.toString(),port)) {
+            Toast.makeText(this,"Check sender, recipient, app password, SMTP host and port.",Toast.LENGTH_LONG).show()
+            return null
+        }
+        return port
+    }
+    private fun backupJsonFromForm(): String? {
+        val port = validFormPort() ?: return null
+        val times = PulseSchedule.parseTimes(etIntervalHours.text.toString()) ?: run { etIntervalHours.error="Enter valid daily times"; return null }
+        val threshold = etSleepThreshold.text.toString().toIntOrNull()?.takeIf { it in 80..95 } ?: run { etSleepThreshold.error="Enter 80–95"; return null }
+        return org.json.JSONObject().apply {
+            put("sender",etSenderEmail.text.toString().trim()); put("password",etAppPassword.text.toString().replace(" ","").trim()); put("recipient",etRecipient.text.toString().trim())
+            put("host",etSmtpHost.text.toString().trim()); put("port",port); put("ssl",cbUseSsl.isChecked); put("device",etDevice.text.toString().trim())
+            put("times",times.joinToString(", ")); put("threshold",threshold)
+        }.toString()
+    }
     private fun saveConfig(): Boolean {
-        val port = etSmtpPort.text.toString().trim().toIntOrNull() ?: 465
+        val port = validFormPort() ?: return false
         val hours = 4
         val bpm = etFallbackBpm.text.toString().trim().toIntOrNull() ?: 0
         return try {

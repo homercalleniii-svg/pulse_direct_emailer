@@ -9,7 +9,7 @@ class StateFusionTest {
     @Test fun recentUnlock() = assertEquals("awake — detected", StateFusion.evaluate(StateEvidence(recentUnlock=true)))
     @Test fun conflict() = assertEquals("unknown — conflicting signals", StateFusion.evaluate(StateEvidence(reportedStage="asleep — confirmed",recentSteps=true)))
     @Test fun sleepEstimateNeedsAll() = assertEquals("asleep — estimated", StateFusion.evaluate(StateEvidence(sleepClassifierHigh=true,inactivePhone=true,lowerRecentPulse=true)))
-    @Test fun noPulseNoSleepEstimate() = assertEquals("unknown", StateFusion.evaluate(StateEvidence(sleepClassifierHigh=true,inactivePhone=true)))
+    @Test fun noPulseWeakerSleepEstimate() = assertEquals("asleep — estimated", StateFusion.evaluate(StateEvidence(sleepClassifierHigh=true,inactivePhone=true)))
     @Test fun contradictoryClassifier() = assertEquals("unknown — conflicting signals", StateFusion.evaluate(StateEvidence(recentUnlock=true,sleepClassifierHigh=true)))
     @Test fun reportedSleep() = assertEquals("asleep — wearable reported", StateFusion.evaluate(StateEvidence(reportedStage="asleep — confirmed")))
 }
