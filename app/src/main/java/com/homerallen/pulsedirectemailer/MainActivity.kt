@@ -136,6 +136,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setupDailyDashboard(savedInstanceState==null)
         etSenderEmail = findViewById(R.id.etSenderEmail)
         etAppPassword = findViewById(R.id.etAppPassword)
         etRecipient = findViewById(R.id.etRecipient)
@@ -217,9 +218,54 @@ class MainActivity : AppCompatActivity() {
         }
         refreshStatus()
     }
+    private fun setupDailyDashboard(prompt:Boolean) {
+        val field=findViewById<EditText>(R.id.etDailyWeight)
+        field.importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        DailyLog.weight(this)?.let{field.setText(it.pounds.toString())}
+        findViewById<Button>(R.id.btnSaveWeight).setOnClickListener {
+            val value=DailyRules.weight(field.text.toString())
+            if(value==null){field.error="Enter weight in pounds (40–1000)";return@setOnClickListener}
+            if(DailyLog.saveWeight(this,value)){Toast.makeText(this,"Today's weight saved",Toast.LENGTH_SHORT).show();refreshDaily()}else field.error="Could not save"
+        }
+        findViewById<Button>(R.id.btnWeightHistory).setOnClickListener {
+            val entries=DailyLog.weights(this).take(30)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Weight log").setMessage(if(entries.isEmpty())"No weights logged" else entries.joinToString("\n"){it.day+"  •  "+it.pounds+" lbs"}).setPositiveButton("Done",null).show()
+        }
+        findViewById<Button>(R.id.btnCheckIn).setOnClickListener{showCheckIn()}
+        fun toggle(button:Int,panel:Int,title:String){
+            val b=findViewById<Button>(button);val v=findViewById<android.view.View>(panel)
+            b.setOnClickListener{val open=v.visibility!=android.view.View.VISIBLE;v.visibility=if(open)android.view.View.VISIBLE else android.view.View.GONE;b.text=title+(if(open)" −" else " +")}
+        }
+        toggle(R.id.btnSettingsToggle,R.id.settingsPanel,"Email & schedule settings")
+        toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
+        refreshDaily()
+        if(prompt)showCheckIn()
+    }
+    private fun refreshDaily(){
+        val c=DailyLog.checkIn(this)
+        val w=DailyLog.weight(this)
+        findViewById<TextView>(R.id.tvDailyStatus).text=(w?.let{"Today: "+it.pounds+" lbs"}?:"Weight not logged today")+"  •  "+(if(DailyRules.fresh(c,System.currentTimeMillis()))"Check-in saved" else "Check-in due")
+    }
+    private fun showCheckIn(){
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,8,24,8)}
+        val labels=listOf("1. Current physical and mental energy (0 depleted – 10 full)","2. How restorative was your last sleep? (0 poor – 10 excellent)","3. How sleepy are you right now? (0 alert – 10 struggling to stay awake)","4. How demanding has your day been? (0 rest – 10 extreme strain)","5. How many hours have you been awake since your main sleep? (0–24)")
+        val inputs=labels.mapIndexed{i,label->
+            panel.addView(TextView(this).apply{text=label;textSize=15f;setPadding(0,12,0,0)})
+            EditText(this).apply{hint=if(i==4)"0–24 hours" else "0–10";inputType=android.text.InputType.TYPE_CLASS_NUMBER;importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO;isSaveEnabled=false;panel.addView(this)}
+        }
+        val dialog=androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Energy check-in").setMessage("Five quick questions. Optional; answers stay on this device.").setView(ScrollView(this).apply{addView(panel)}).setNegativeButton("Skip",null).setPositiveButton("Save",null).create()
+        dialog.setOnShowListener{dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            val values=inputs.mapIndexed{i,e->e.text.toString().toIntOrNull()?.takeIf{it in 0..(if(i==4)24 else 10)}.also{if(it==null)e.error="Enter a valid number"}}
+            if(values.any{it==null})return@setOnClickListener
+            val v=values.filterNotNull()
+            if(DailyLog.saveCheckIn(this,EnergyCheckIn(System.currentTimeMillis(),v[0],v[1],v[2],v[3],v[4]))){dialog.dismiss();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not save check-in",Toast.LENGTH_SHORT).show()
+        }}
+        dialog.show()
+    }
     override fun onResume() {
         super.onResume()
         if (::tvStatus.isInitialized) {
+            refreshDaily()
             PulseSchedule.recover(this,true)
             SleepAlerts.ensureWork(this)
             refreshStatus()
@@ -288,6 +334,7 @@ class MainActivity : AppCompatActivity() {
             panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
         }
         add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
+        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily()}.show() }
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {
@@ -381,6 +428,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             tvOperations.text=Operations.describe(this@MainActivity)
             val summary = HealthSummaryReader.getHourlySummary(this@MainActivity)
+            val recovery=try{kotlinx.coroutines.withTimeoutOrNull(6500L){RecoveryReader.collect(this@MainActivity)}}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){null}
+            val now=java.time.Instant.now()
+            val card=EmailHud.render(summary.copy(recovery=DailyRules.blend(recovery,DailyLog.checkIn(this@MainActivity),now.toEpochMilli())),BuildInfo.VERSION,"Dashboard",now,java.time.ZoneId.systemDefault(),"",dailyWeight=DailyLog.weight(this@MainActivity))
+            findViewById<TextView>(R.id.tvDashboard).text=card.body
             val pulse = summary.avgBpm?.let { "$it BPM" } ?: "Unavailable"
             val oxygen = summary.avgSpo2?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "N/A"
             tvStatus.text = "Current reading: $pulse, SpO₂ $oxygen, ${summary.likelihood.label()}\n${SleepAlerts.status(this@MainActivity)}\n${WakeTracker.label(this@MainActivity,summary)}\nLast job: ${MailPrefs.getLastStatus(this@MainActivity)}\n\nLAB diagnostics:\n${summary.diagnostic}"

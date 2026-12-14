@@ -35,15 +35,16 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             if(!guard())return false
             // New interaction invalidates a pending sleep alert even if the screen relocks.
             if(sleepDurationMs!=null && observation.activeInteraction)return false
-            val observed=if(observation.strongWake)summary.copy(likelihood=PhoneObservationRules.apply(summary.likelihood,observation),sleepState="awake — phone interaction",stateObservedWall=observation.interactionWall,wakeEvidenceWall=if(kind=="Manual")0L else observation.interactionWall,diagnostic=summary.diagnostic+"\nPre-send: user interaction detected in 15s phone activity window.") else summary
+            val observedRaw=if(observation.strongWake)summary.copy(likelihood=PhoneObservationRules.apply(summary.likelihood,observation),sleepState="awake — phone interaction",stateObservedWall=observation.interactionWall,wakeEvidenceWall=if(kind=="Manual")0L else observation.interactionWall,diagnostic=summary.diagnostic+"\nPre-send: user interaction detected in 15s phone activity window.") else summary
             val now=java.time.Instant.now()
             val zone=java.time.ZoneId.systemDefault()
+            val observed=observedRaw.copy(recovery=DailyRules.blend(observedRaw.recovery,DailyLog.checkIn(context),now.toEpochMilli()))
             val nowStr=now.atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
             val pulse=observed.avgBpm?.let{"$it BPM"} ?: "Unavailable"
             val state=observed.likelihood.label()
             MetricHistory.logSummary(context,observed,"$kind report")
             val hud=EmailHud.render(observed,BuildInfo.VERSION,kind,now,zone,WakeTracker.label(context,observed),
-                scheduledSlot,sleepDurationMs,false)
+                scheduledSlot,sleepDurationMs,false,DailyLog.weight(context,now.toEpochMilli(),zone))
             return try {
                 withContext(Dispatchers.IO) {
                     if (!guard()) return@withContext false
