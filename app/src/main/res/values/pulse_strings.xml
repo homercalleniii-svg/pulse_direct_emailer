@@ -79,4 +79,7 @@
 <string name="pulse_ui_76">"Journal"</string>
 <string name="pulse_ui_77">"Share"</string>
 <string name="pulse_ui_78">"Settings"</string>
+<string name="b39_pause">Sharing paused · Resume</string>
+<string name="b39_tracking">Track hydration, meals, medication and workouts</string>
+<string name="b39_energy">Quick energy check-in</string>
 </resources>

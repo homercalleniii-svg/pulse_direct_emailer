@@ -208,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnReopenGarmin).setOnClickListener { if(!ManualGarminBriefing.reopen(this))Toast.makeText(this,"Garmin Connect unavailable.",Toast.LENGTH_SHORT).show() }
         findViewById<Button>(R.id.btnSendNow).setOnClickListener {
+            if(SharingPause.paused(this)){Toast.makeText(this,"Sharing paused. Resume first.",Toast.LENGTH_LONG).show();return@setOnClickListener}
             if(ManualGarminBriefing.active(this)) { Toast.makeText(this,"Manual briefing already pending.",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             val port = validFormPort() ?: return@setOnClickListener
             val active = MailPrefs.load(this)
@@ -255,6 +256,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnViewJournal).setOnClickListener{showJournal()}
         findViewById<Button>(R.id.btnArchiveJournal).setOnClickListener{androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stop sharing all notes?").setMessage("Notes stay in your local journal but are omitted from future reports.").setNegativeButton("Cancel",null).setPositiveButton("Archive"){_,_->if(JournalStore.archiveAll(this)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Journal could not be updated",Toast.LENGTH_SHORT).show()}.show()}
         setupNavigation()
+        findViewById<Button>(R.id.btnTracking).setOnClickListener{TrackingScreen(this){refreshDaily()}.menu()}
+        findViewById<Button>(R.id.btnTrackingJournal).setOnClickListener{TrackingScreen(this){refreshDaily()}.menu()}
+        findViewById<Button>(R.id.btnQuickEnergy).setOnClickListener{TrackingScreen(this){refreshDaily()}.energy()}
+        findViewById<Button>(R.id.btnPauseSharing).setOnClickListener{toggleSharingPause()}
+        findViewById<Button>(R.id.btnPauseFromSharing).setOnClickListener{toggleSharingPause()}
         findViewById<Button>(R.id.btnClearStatus).setOnClickListener{if(DailyLog.applyStatus(this,"")){refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear status",Toast.LENGTH_SHORT).show()}
         findViewById<Button>(R.id.btnClearWeight).setOnClickListener{if(DailyLog.clearWeight(this)){field.text.clear();refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not clear weight",Toast.LENGTH_SHORT).show()}
         findViewById<Button>(R.id.btnSaveWeight).setOnClickListener {
@@ -273,6 +279,12 @@ class MainActivity : AppCompatActivity() {
         toggle(R.id.btnDiagnosticsToggle,R.id.diagnosticsPanel,"Diagnostics")
         refreshDaily()
         // Value first; check-in remains available on demand.
+    }
+    private fun toggleSharingPause(){
+        val paused=SharingPause.paused(this)
+        val title=if(paused)"Resume email sharing?" else "Pause all Pulse email sharing?"
+        val detail=if(paused)"Future scheduled reports can go to your saved To, CC and BCC recipients. Review those addresses and included journal notes first. No catch-up reports will be sent from the paused period." else "Stops future automated and manual Pulse email attempts, including LAB emails. Tracking continues. An email already accepted or in flight cannot be recalled."
+        confirm(title,detail){if(SharingPause.set(this,!paused)){refreshDaily();refreshStatus()}else Toast.makeText(this,"Could not change sharing state",Toast.LENGTH_LONG).show()}
     }
     private fun showProductMetrics(){
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Local product diagnostics")
@@ -319,6 +331,8 @@ class MainActivity : AppCompatActivity() {
     }
     private var labSending=false
     private fun showLabSmtp(){
+        if(SharingPause.paused(this)){Toast.makeText(this,"Sharing paused. Resume first.",Toast.LENGTH_LONG).show();return}
+        val privacyGeneration=SharingPause.generation(this)
         if(labSending){Toast.makeText(this,"LAB email already in progress",Toast.LENGTH_SHORT).show();return}
         val cfg=MailPrefs.load(this)
         val plan=RecipientRules.plan(cfg.recipientEmail,cfg.ccEmail,cfg.bccEmail)
@@ -327,7 +341,7 @@ class MainActivity : AppCompatActivity() {
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Send real LAB test email?").setMessage(names+"\n\n"+LabRules.SMTP_BODY).setNegativeButton("Cancel",null).setPositiveButton("Send test"){_,_->
             if(!labSending){labSending=true;lifecycleScope.launch{
                 try{
-                    val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){SmtpMailer.sendEmail(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,LabRules.SMTP_SUBJECT,LabRules.SMTP_BODY,cfg.bccEmail,cfg.ccEmail)}
+                    val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){check(SharingPause.allowed(this@MainActivity,privacyGeneration)){"Sharing paused"};SmtpMailer.sendEmail(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,LabRules.SMTP_SUBJECT,LabRules.SMTP_BODY,cfg.bccEmail,cfg.ccEmail)}
                     androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("LAB delivery result").setMessage(result.label()+"\nServer acceptance is not inbox delivery.").setPositiveButton("Done",null).show()
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("LAB delivery failed").setMessage(e.javaClass.simpleName).setPositiveButton("Done",null).show()}finally{labSending=false}
             }}
@@ -482,7 +496,7 @@ class MainActivity : AppCompatActivity() {
                 0->showWeights();1->showJournal();2->showStatusEditor();3->showSavedCheckIn();4->showSensorHistory();5->showObservationHistory()
                 6->confirm("Clear local telemetry?","Provider records are unaffected. New readings can be collected again."){runCatching{MetricHistory.clear(this)}.onSuccess{Toast.makeText(this,"Local telemetry cleared",Toast.LENGTH_SHORT).show()}.onFailure{Toast.makeText(this,"Clear failed",Toast.LENGTH_SHORT).show()}}
                 7->confirm("Remove email configuration?","Stops scheduled reports and clears stored credentials and recipients."){PulseSchedule.disable(this);SleepAlerts.configure(this,false,85);if(MailPrefs.clearConfig(this)){etSenderEmail.text.clear();etAppPassword.text.clear();etRecipient.text.clear();etCc.text.clear();etBcc.text.clear();cbSleepAlerts.isChecked=false;Toast.makeText(this,"Email configuration deleted",Toast.LENGTH_SHORT).show()}else Toast.makeText(this,"Delete failed",Toast.LENGTH_SHORT).show()}
-                8->confirm("Erase manually entered health data?","All local weights, status, journal and check-in answers will be removed."){changed(DailyLog.clear(this))}
+                8->confirm("Erase manually entered health data?","All local weights, status, journal, check-in answers and new tracking logs will be removed. Email sharing will return to paused."){SharingPause.set(this,true);changed(DailyLog.clear(this))}
                 9->showPermissions()
                 10->startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName)))
             }
@@ -525,6 +539,11 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
     }
     private fun refreshDaily(){
+        val paused=SharingPause.paused(this)
+        val label=if(paused)"Sharing paused · Resume" else "Sharing enabled · Pause"
+        findViewById<Button>(R.id.btnPauseSharing).text=label
+        findViewById<Button>(R.id.btnPauseFromSharing).text=label
+        findViewById<TextView>(R.id.tvHydrationSummary).text=TrackingScreen(this){}.waterSummary()
         syncWeightDay()
         val fields=DailyLog.manualFields(this)
         val wall=System.currentTimeMillis()
@@ -636,7 +655,7 @@ class MainActivity : AppCompatActivity() {
             panel.addView(Button(this).apply { text=label; setOnClickListener { action() } })
         }
         add("Direct Bluetooth heart-rate sensor") { showDirectHeart() }
-        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights, current status, journal entries and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily();refreshStatus()}.show() }
+        add("Clear private weight and check-in log") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete all locally entered weights, current status, journal entries and check-in answers?").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->SharingPause.set(this,true);DailyLog.clear(this);findViewById<EditText>(R.id.etDailyWeight).text.clear();refreshDaily();refreshStatus()}.show() }
         add("Clear seven-day local metric history") { androidx.appcompat.app.AlertDialog.Builder(this).setMessage("Delete locally stored metric readings? New observations will be logged again.").setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->MetricHistory.clear(this);refreshStatus()}.show() }
         add("Health Connect: heart rate, sleep, steps, HRV, resting HR, optional oxygen and background") { requestHealthConnectAccess() }
         add("Phone activity / usage access") {

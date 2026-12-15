@@ -28,6 +28,7 @@ object ManualGarminBriefing {
     }
     fun reopen(a:Activity):Boolean=try{val intent=a.packageManager.getLaunchIntentForPackage(PACKAGE);if(intent==null)false else {a.startActivity(intent);true}}catch(_:Exception){false}
     @Synchronized fun start(a:Activity):String {
+        if(SharingPause.paused(a))return "Sharing paused. Resume first."
         if(active(a))return "Manual briefing already pending."
         val token=UUID.randomUUID().toString()
         val requested=System.currentTimeMillis()

@@ -24,7 +24,8 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
         const val WORK_NAME = "pulse_direct_email_work"
         const val KEY_FORCE_SEND = "force_send"
         suspend fun sendReport(context: Context, summary: PulseSummary, sleepDurationMs: Long? = null, kind: String = if(sleepDurationMs!=null) "Sleep alert" else "Manual", scheduledSlot: Long? = null, guard: () -> Boolean = { true }): Boolean {
-            if (!guard()) return false
+            val privacyGeneration=SharingPause.generation(context)
+            if (!guard() || !SharingPause.allowed(context,privacyGeneration)) return false
             val cfg = MailPrefs.load(context)
             if (!MailPrefs.validConnection(cfg.senderEmail,cfg.appPassword,cfg.recipientEmail,cfg.smtpHost,cfg.smtpPort) || RecipientRules.plan(cfg.recipientEmail,cfg.ccEmail,cfg.bccEmail)==null) {
                 Operations.recordSend(context,kind,"Invalid credentials",false)
@@ -32,7 +33,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
                 return false
             }
             val observation=PhoneActivity.observe(context,guard)
-            if(!guard())return false
+            if(!guard()||!SharingPause.allowed(context,privacyGeneration))return false
             // New interaction invalidates a pending sleep alert even if the screen relocks.
             if(sleepDurationMs!=null && observation.activeInteraction)return false
             val observedRaw=if(observation.strongWake)summary.copy(likelihood=PhoneObservationRules.apply(summary.likelihood,observation),sleepState="awake — phone interaction",stateObservedWall=observation.interactionWall,wakeEvidenceWall=if(kind=="Manual")0L else observation.interactionWall,diagnostic=summary.diagnostic+"\nPre-send: user interaction detected in 15s phone activity window.") else summary
@@ -52,7 +53,7 @@ class PulseEmailWorker(appContext: Context, workerParams: WorkerParameters) : Co
             }
             return try {
                 val delivery=withContext(Dispatchers.IO) {
-                    if (!guard()) return@withContext null
+                    if (!guard()||!SharingPause.allowed(context,privacyGeneration)) return@withContext null
                     SmtpMailer.sendEmail(cfg.senderEmail, cfg.appPassword, cfg.recipientEmail, hud.subject, hud.body, cfg.bccEmail, cfg.ccEmail)
                 }?:return false
                 Operations.recordSend(context,kind,delivery.label(),delivery.complete)

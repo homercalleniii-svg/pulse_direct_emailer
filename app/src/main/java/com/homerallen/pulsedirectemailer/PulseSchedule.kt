@@ -15,7 +15,7 @@ object PulseSchedule {
     private const val EXTRA_GENERATION = "generation"
     private const val TAG = "pulse_fixed_slot"
     const val MAX_LATENESS_MS = ScheduleRules.MAX_LATENESS_MS
-    fun isCurrent(c: Context,slot: Long,generation: Long): Boolean = ScheduleRules.current(prefs(c).getBoolean("enabled",false),slot,generation,prefs(c).getLong("generation",0L),System.currentTimeMillis())
+    fun isCurrent(c: Context,slot: Long,generation: Long): Boolean = !SharingPause.paused(c) && ScheduleRules.current(prefs(c).getBoolean("enabled",false),slot,generation,prefs(c).getLong("generation",0L),System.currentTimeMillis())
     private fun invalidate(c: Context) {
         val p = prefs(c)
         p.edit().putLong("generation",p.getLong("generation",0L)+1).apply()
@@ -39,6 +39,13 @@ object PulseSchedule {
             .setAction(ACTION).putExtra(EXTRA_SLOT, slot).putExtra(EXTRA_GENERATION,generation),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     fun exactAllowed(c:Context):Boolean = android.os.Build.VERSION.SDK_INT < 31 || alarm(c).canScheduleExactAlarms()
+    @Synchronized fun refreshAfterPrivacyChange(context:Context){
+        invalidate(context)
+        alarm(context).cancel(intent(context))
+        prefs(context).edit().remove("registered_slot").remove("registered_exact").apply()
+        Operations.stamp(context,"next_alarm",0)
+        if(enabled(context))scheduleNext(context)
+    }
     @Synchronized fun enable(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(PulseEmailWorker.WORK_NAME)
         invalidate(context)
@@ -57,7 +64,7 @@ object PulseSchedule {
         WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
     }
     @Synchronized fun scheduleNext(context: Context) {
-        if (!prefs(context).getBoolean("enabled", false)) return
+        if (!prefs(context).getBoolean("enabled", false) || SharingPause.paused(context)) return
         val now = ZonedDateTime.now()
         val times = parseTimes(timesText(context)) ?: parseTimes(DEFAULT_TIMES)!!
         val next = ScheduleRules.next(now,times) ?: return
@@ -91,6 +98,7 @@ object PulseSchedule {
         p.edit().remove("registered_slot").apply()
     }
     @Synchronized fun recover(context:Context,rearm:Boolean=false) {
+        if(SharingPause.paused(context))return
         val p=prefs(context)
         val slot=p.getLong("registered_slot",0)
         val changed=rearm || p.getBoolean("registered_exact",false)!=exactAllowed(context)

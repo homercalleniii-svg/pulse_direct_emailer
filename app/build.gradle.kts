@@ -9,8 +9,8 @@ android {
         applicationId = "com.homerallen.pulsedirectemailer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "4.0"
+        versionCode = 39
+        versionName = "4.1-preview"
     }
     buildTypes {
         release {

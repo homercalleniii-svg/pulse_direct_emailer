@@ -78,7 +78,7 @@ class SleepAlertWorker(c: Context, params: WorkerParameters): CoroutineWorker(c,
             WakeTracker.record(c,summary)
             Operations.stamp(c,"observation_complete")
         }
-        if (!SleepAlerts.enabled(c)) return Result.success()
+        if (!SleepAlerts.enabled(c)||SharingPause.paused(c)) return Result.success()
         val awake = summary.likelihood.awakePercent
         val high = awake != null && 100-awake >= SleepAlerts.threshold(c)
         val phone = PhoneActivity.read(c)
